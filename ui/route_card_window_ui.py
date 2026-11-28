@@ -17,7 +17,7 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QPalette, QPixmap, QRadialGradient, QTransform)
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
     QMainWindow, QPushButton, QSizePolicy, QSpacerItem,
-    QTabWidget, QVBoxLayout, QWidget)
+    QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 import login_res_rc
 
 class Ui_mainWindow(object):
@@ -92,7 +92,19 @@ class Ui_mainWindow(object):
 "QTabBar::tab { height: 40px; background-color: #FFFFFF; color: #6B6560; font-size: 12px; font-weight: normal; padding: 0px 30px; border: none; border-bottom: 2px solid transparent; border-top: 1px solid #D4CBBE; text-align: center; }\n"
 "QTabBar::tab:hover { color: #2C2A26; }\n"
 "QTabBar::tab:selected { color: #2C2A26; font-w"
-                        "eight: 600; border-bottom: 2px solid #4A6741; }")
+                        "eight: 600; border-bottom: 2px solid #4A6741; }\n"
+"/* \u042f\u0432\u043d\u044b\u0435 \u0446\u0432\u0435\u0442\u0430 \u0442\u0435\u043a\u0441\u0442\u0430: \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u043d\u0435 \u0437\u0430\u0432\u0438\u0441\u0438\u0442 \u043e\u0442 \u0442\u0451\u043c\u043d\u043e\u0439 \u0442\u0435\u043c\u044b \u0441\u0438\u0441\u0442\u0435\u043c\u044b */\n"
+"QLabel, QCheckBox, QRadioButton { color: #2C2A26; }\n"
+"QLineEdit, QTextEdit, QTextBrowser, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QComboBox, QListWidget, QTableWidget { color: #2C2A26; }\n"
+"QComboBox QAbstractItemView, QListView, QCalendarWidget QAbstractItemView { background-color: #FFFFFF; color: #2C2A26; selection-background-color: #E8EDE4; selection-color: #2C2A26; }\n"
+"QTextBrowser { background: transparent; border: none; }\n"
+"QToolTip { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; }\n"
+"/* \u0421\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u044f, \u043a\u043e\u0442\u043e\u0440"
+                        "\u044b\u0435 \u043f\u0435\u0440\u0435\u043a\u043b\u044e\u0447\u0430\u0435\u0442 \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0447\u0435\u0440\u0435\u0437 \u0441\u0432\u043e\u0439\u0441\u0442\u0432\u0430 \u0432\u0438\u0434\u0436\u0435\u0442\u043e\u0432 */\n"
+"QLineEdit[error=\"true\"], QTextEdit[error=\"true\"], QPlainTextEdit[error=\"true\"], QComboBox[error=\"true\"], QSpinBox[error=\"true\"], QDoubleSpinBox[error=\"true\"], QDateEdit[error=\"true\"], QListWidget[error=\"true\"] { border: 1px solid #B54A3A; }\n"
+"#status_lb[online=\"true\"] { background-color: #4A6741; border-radius: 3px; }\n"
+"#status_lb[online=\"false\"] { background-color: #B5483A; border-radius: 3px; }\n"
+"")
         self.centralwidget = QWidget(mainWindow)
         self.centralwidget.setObjectName(u"centralwidget")
         self.verticalLayout = QVBoxLayout(self.centralwidget)
@@ -199,8 +211,15 @@ class Ui_mainWindow(object):
         self.point1Layout.setSpacing(2)
         self.point1Layout.setObjectName(u"point1Layout")
         self.point1Layout.setContentsMargins(8, 7, 8, 7)
-        self.lbl_p1_name = QLabel(self.point1Frame)
+        self.lbl_p1_name = QTextBrowser(self.point1Frame)
         self.lbl_p1_name.setObjectName(u"lbl_p1_name")
+        sizePolicy2 = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        sizePolicy2.setHorizontalStretch(0)
+        sizePolicy2.setVerticalStretch(1)
+        sizePolicy2.setHeightForWidth(self.lbl_p1_name.sizePolicy().hasHeightForWidth())
+        self.lbl_p1_name.setSizePolicy(sizePolicy2)
+        self.lbl_p1_name.setOpenExternalLinks(True)
+        self.lbl_p1_name.setMinimumSize(QSize(0, 60))
 
         self.point1Layout.addWidget(self.lbl_p1_name)
 
@@ -284,11 +303,11 @@ class Ui_mainWindow(object):
 
         self.reviewsFrame = QFrame(self.leftZone)
         self.reviewsFrame.setObjectName(u"reviewsFrame")
-        sizePolicy2 = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
-        sizePolicy2.setHorizontalStretch(0)
-        sizePolicy2.setVerticalStretch(1)
-        sizePolicy2.setHeightForWidth(self.reviewsFrame.sizePolicy().hasHeightForWidth())
-        self.reviewsFrame.setSizePolicy(sizePolicy2)
+        sizePolicy3 = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+        sizePolicy3.setHorizontalStretch(0)
+        sizePolicy3.setVerticalStretch(1)
+        sizePolicy3.setHeightForWidth(self.reviewsFrame.sizePolicy().hasHeightForWidth())
+        self.reviewsFrame.setSizePolicy(sizePolicy3)
         self.reviewsLayout = QVBoxLayout(self.reviewsFrame)
         self.reviewsLayout.setSpacing(8)
         self.reviewsLayout.setObjectName(u"reviewsLayout")
@@ -314,11 +333,11 @@ class Ui_mainWindow(object):
 
         self.btn_leave_review = QPushButton(self.reviewsFrame)
         self.btn_leave_review.setObjectName(u"btn_leave_review")
-        sizePolicy3 = QSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
-        sizePolicy3.setHorizontalStretch(0)
-        sizePolicy3.setVerticalStretch(0)
-        sizePolicy3.setHeightForWidth(self.btn_leave_review.sizePolicy().hasHeightForWidth())
-        self.btn_leave_review.setSizePolicy(sizePolicy3)
+        sizePolicy4 = QSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        sizePolicy4.setHorizontalStretch(0)
+        sizePolicy4.setVerticalStretch(0)
+        sizePolicy4.setHeightForWidth(self.btn_leave_review.sizePolicy().hasHeightForWidth())
+        self.btn_leave_review.setSizePolicy(sizePolicy4)
         self.btn_leave_review.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
         self.reviewsLayout.addWidget(self.btn_leave_review)
@@ -326,8 +345,12 @@ class Ui_mainWindow(object):
         self.reviewItemLayout = QVBoxLayout()
         self.reviewItemLayout.setSpacing(4)
         self.reviewItemLayout.setObjectName(u"reviewItemLayout")
-        self.lbl_review_text = QLabel(self.reviewsFrame)
+        self.lbl_review_text = QTextBrowser(self.reviewsFrame)
         self.lbl_review_text.setObjectName(u"lbl_review_text")
+        sizePolicy2.setHeightForWidth(self.lbl_review_text.sizePolicy().hasHeightForWidth())
+        self.lbl_review_text.setSizePolicy(sizePolicy2)
+        self.lbl_review_text.setOpenExternalLinks(True)
+        self.lbl_review_text.setMinimumSize(QSize(0, 60))
 
         self.reviewItemLayout.addWidget(self.lbl_review_text)
 
@@ -366,8 +389,8 @@ class Ui_mainWindow(object):
         self.rightZoneLayout.setContentsMargins(14, 14, 14, 14)
         self.mapFrame = QFrame(self.rightZone)
         self.mapFrame.setObjectName(u"mapFrame")
-        sizePolicy2.setHeightForWidth(self.mapFrame.sizePolicy().hasHeightForWidth())
-        self.mapFrame.setSizePolicy(sizePolicy2)
+        sizePolicy3.setHeightForWidth(self.mapFrame.sizePolicy().hasHeightForWidth())
+        self.mapFrame.setSizePolicy(sizePolicy3)
         self.mapLayout = QVBoxLayout(self.mapFrame)
         self.mapLayout.setObjectName(u"mapLayout")
         self.lbl_map_placeholder = QLabel(self.mapFrame)
@@ -380,8 +403,8 @@ class Ui_mainWindow(object):
 
         self.infoFrame = QFrame(self.rightZone)
         self.infoFrame.setObjectName(u"infoFrame")
-        sizePolicy2.setHeightForWidth(self.infoFrame.sizePolicy().hasHeightForWidth())
-        self.infoFrame.setSizePolicy(sizePolicy2)
+        sizePolicy3.setHeightForWidth(self.infoFrame.sizePolicy().hasHeightForWidth())
+        self.infoFrame.setSizePolicy(sizePolicy3)
         self.infoLayout = QVBoxLayout(self.infoFrame)
         self.infoLayout.setSpacing(8)
         self.infoLayout.setObjectName(u"infoLayout")
@@ -408,9 +431,12 @@ class Ui_mainWindow(object):
 
         self.infoLayout.addWidget(self.info_line)
 
-        self.lbl_route_desc = QLabel(self.infoFrame)
+        self.lbl_route_desc = QTextBrowser(self.infoFrame)
         self.lbl_route_desc.setObjectName(u"lbl_route_desc")
-        self.lbl_route_desc.setWordWrap(True)
+        sizePolicy2.setHeightForWidth(self.lbl_route_desc.sizePolicy().hasHeightForWidth())
+        self.lbl_route_desc.setSizePolicy(sizePolicy2)
+        self.lbl_route_desc.setOpenExternalLinks(True)
+        self.lbl_route_desc.setMinimumSize(QSize(0, 60))
 
         self.infoLayout.addWidget(self.lbl_route_desc)
 
@@ -474,11 +500,11 @@ class Ui_mainWindow(object):
 
         self.tabWidget = QTabWidget(self.centralwidget)
         self.tabWidget.setObjectName(u"tabWidget")
-        sizePolicy4 = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        sizePolicy4.setHorizontalStretch(1)
-        sizePolicy4.setVerticalStretch(0)
-        sizePolicy4.setHeightForWidth(self.tabWidget.sizePolicy().hasHeightForWidth())
-        self.tabWidget.setSizePolicy(sizePolicy4)
+        sizePolicy5 = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        sizePolicy5.setHorizontalStretch(1)
+        sizePolicy5.setVerticalStretch(0)
+        sizePolicy5.setHeightForWidth(self.tabWidget.sizePolicy().hasHeightForWidth())
+        self.tabWidget.setSizePolicy(sizePolicy5)
         self.tabWidget.setMinimumSize(QSize(0, 44))
         self.tabWidget.setMaximumSize(QSize(16777215, 44))
         self.tabWidget.setTabPosition(QTabWidget.TabPosition.North)
@@ -528,7 +554,6 @@ class Ui_mainWindow(object):
         self.role_lb.setText(QCoreApplication.translate("mainWindow", u"\u0410\u0434\u043c\u0438\u043d\u0438\u0441\u0442\u0440\u0430\u0442\u043e\u0440", None))
         self.logout_btn.setText(QCoreApplication.translate("mainWindow", u"\u0412\u044b\u0439\u0442\u0438", None))
         self.lbl_points_title.setText(QCoreApplication.translate("mainWindow", u"\u0422\u041e\u0427\u041a\u0418 \u041c\u0410\u0420\u0428\u0420\u0423\u0422\u0410", None))
-        self.lbl_p1_name.setText(QCoreApplication.translate("mainWindow", u"\u0422\u043e\u0447\u043a\u0430 1", None))
         self.lbl_p1_coords.setText(QCoreApplication.translate("mainWindow", u"61.2583, 54.6215", None))
         self.lbl_p2_name.setText(QCoreApplication.translate("mainWindow", u"\u0422\u043e\u0447\u043a\u0430 2", None))
         self.lbl_p2_coords.setText(QCoreApplication.translate("mainWindow", u"61.2701, 54.6350", None))
@@ -540,13 +565,11 @@ class Ui_mainWindow(object):
         self.lbl_reviews_title.setText(QCoreApplication.translate("mainWindow", u"\u041e\u0422\u0417\u042b\u0412\u042b", None))
         self.lbl_stars.setText(QCoreApplication.translate("mainWindow", u"\u2605\u2605\u2605\u2605\u2606", None))
         self.btn_leave_review.setText(QCoreApplication.translate("mainWindow", u"\u041e\u0441\u0442\u0430\u0432\u0438\u0442\u044c \u043e\u0442\u0437\u044b\u0432", None))
-        self.lbl_review_text.setText(QCoreApplication.translate("mainWindow", u"\u041e\u0442\u043b\u0438\u0447\u043d\u044b\u0439 \u043c\u0430\u0440\u0448\u0440\u0443\u0442, \u043e\u0447\u0435\u043d\u044c \u043a\u0440\u0430\u0441\u0438\u0432\u043e!", None))
         self.lbl_review_author.setText(QCoreApplication.translate("mainWindow", u"\u0418\u0432\u0430\u043d \u0418. \u2022 12.05.2024", None))
         self.lbl_map_placeholder.setText(QCoreApplication.translate("mainWindow", u"\u041a\u0430\u0440\u0442\u0430 \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0430", None))
         self.lbl_route_title.setText(QCoreApplication.translate("mainWindow", u"\u0421\u0432\u0435\u0434\u0435\u043d\u0438\u044f \u043e \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0435", None))
         self.lbl_route_props.setText(QCoreApplication.translate("mainWindow", u"\u0422\u0438\u043f \u00b7 \u041f\u0440\u043e\u0442\u044f\u0436\u0451\u043d\u043d\u043e\u0441\u0442\u044c \u00b7 \u0412\u0440\u0435\u043c\u044f \u00b7 \u0420\u0435\u0433\u0438\u043e\u043d", None))
         self.lbl_route_desc_title.setText(QCoreApplication.translate("mainWindow", u"\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435", None))
-        self.lbl_route_desc.setText(QCoreApplication.translate("mainWindow", u"\u0416\u0438\u0432\u043e\u043f\u0438\u0441\u043d\u044b\u0439 \u043c\u0430\u0440\u0448\u0440\u0443\u0442 \u043f\u043e \u043b\u0435\u0441\u0430\u043c \u0438 \u0431\u043e\u043b\u043e\u0442\u0430\u043c \u0440\u0435\u0441\u043f\u0443\u0431\u043b\u0438\u043a\u0438 \u041a\u043e\u043c\u0438. \u041e\u0442\u043b\u0438\u0447\u043d\u044b\u0435 \u0432\u0438\u0434\u044b \u0438 \u0447\u0438\u0441\u0442\u044b\u0439 \u0432\u043e\u0437\u0434\u0443\u0445.", None))
         self.btn_back.setText(QCoreApplication.translate("mainWindow", u"\u2039 \u041d\u0430\u0437\u0430\u0434 \u0432 \u043a\u0430\u0442\u0430\u043b\u043e\u0433", None))
         self.btn_edit.setText(QCoreApplication.translate("mainWindow", u"\u0420\u0435\u0434\u0430\u043a\u0442\u0438\u0440\u043e\u0432\u0430\u0442\u044c", None))
         self.btn_export.setText(QCoreApplication.translate("mainWindow", u"\u042d\u043a\u0441\u043f\u043e\u0440\u0442 GPX", None))

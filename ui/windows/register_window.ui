@@ -22,7 +22,18 @@
     <property name="bottomMargin"><number>0</number></property>
     <item>
      <widget class="QFrame" name="leftPanel">
-      <property name="styleSheet"><string notr="true">#leftPanel { background-color: #FFFFFF; }</string></property>
+      <property name="styleSheet"><string notr="true">#leftPanel { background-color: #FFFFFF; }
+/* Явные цвета текста: приложение не зависит от тёмной темы системы */
+QLabel, QCheckBox, QRadioButton { color: #2C2A26; }
+QLineEdit, QTextEdit, QTextBrowser, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QComboBox, QListWidget, QTableWidget { color: #2C2A26; }
+QComboBox QAbstractItemView, QListView, QCalendarWidget QAbstractItemView { background-color: #FFFFFF; color: #2C2A26; selection-background-color: #E8EDE4; selection-color: #2C2A26; }
+QTextBrowser { background: transparent; border: none; }
+QToolTip { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; }
+/* Состояния, которые переключает приложение через свойства виджетов */
+QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], QComboBox[error="true"], QSpinBox[error="true"], QDoubleSpinBox[error="true"], QDateEdit[error="true"], QListWidget[error="true"] { border: 1px solid #B54A3A; }
+#status_lb[online="true"] { background-color: #4A6741; border-radius: 3px; }
+#status_lb[online="false"] { background-color: #B5483A; border-radius: 3px; }
+</string></property>
       <property name="frameShape"><enum>QFrame::Shape::NoFrame</enum></property>
       <layout class="QVBoxLayout" name="leftLayout">
        <property name="spacing"><number>16</number></property>

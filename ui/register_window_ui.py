@@ -33,7 +33,19 @@ class Ui_RegWindow(object):
         self.mainGlobalLayout.setContentsMargins(0, 0, 0, 0)
         self.leftPanel = QFrame(self.centralwidget)
         self.leftPanel.setObjectName(u"leftPanel")
-        self.leftPanel.setStyleSheet(u"#leftPanel { background-color: #FFFFFF; }")
+        self.leftPanel.setStyleSheet(u"#leftPanel { background-color: #FFFFFF; }\n"
+"/* \u042f\u0432\u043d\u044b\u0435 \u0446\u0432\u0435\u0442\u0430 \u0442\u0435\u043a\u0441\u0442\u0430: \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u043d\u0435 \u0437\u0430\u0432\u0438\u0441\u0438\u0442 \u043e\u0442 \u0442\u0451\u043c\u043d\u043e\u0439 \u0442\u0435\u043c\u044b \u0441\u0438\u0441\u0442\u0435\u043c\u044b */\n"
+"QLabel, QCheckBox, QRadioButton { color: #2C2A26; }\n"
+"QLineEdit, QTextEdit, QTextBrowser, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QComboBox, QListWidget, QTableWidget { color: #2C2A26; }\n"
+"QComboBox QAbstractItemView, QListView, QCalendarWidget QAbstractItemView { background-color: #FFFFFF; color: #2C2A26; selection-background-color: #E8EDE4; selection-color: #2C2A26; }\n"
+"QTextBrowser { background: transparent; border: none; }\n"
+"QToolTip { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; }\n"
+"/* \u0421\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u044f, \u043a\u043e\u0442\u043e\u0440\u044b"
+                        "\u0435 \u043f\u0435\u0440\u0435\u043a\u043b\u044e\u0447\u0430\u0435\u0442 \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0447\u0435\u0440\u0435\u0437 \u0441\u0432\u043e\u0439\u0441\u0442\u0432\u0430 \u0432\u0438\u0434\u0436\u0435\u0442\u043e\u0432 */\n"
+"QLineEdit[error=\"true\"], QTextEdit[error=\"true\"], QPlainTextEdit[error=\"true\"], QComboBox[error=\"true\"], QSpinBox[error=\"true\"], QDoubleSpinBox[error=\"true\"], QDateEdit[error=\"true\"], QListWidget[error=\"true\"] { border: 1px solid #B54A3A; }\n"
+"#status_lb[online=\"true\"] { background-color: #4A6741; border-radius: 3px; }\n"
+"#status_lb[online=\"false\"] { background-color: #B5483A; border-radius: 3px; }\n"
+"")
         self.leftPanel.setFrameShape(QFrame.Shape.NoFrame)
         self.leftLayout = QVBoxLayout(self.leftPanel)
         self.leftLayout.setSpacing(16)

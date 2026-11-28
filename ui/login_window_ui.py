@@ -20,16 +20,29 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFrame, QGridLayout,
     QPushButton, QSizePolicy, QSpacerItem, QVBoxLayout,
     QWidget)
 import login_res_rc
+import login_res_rc
 
 class Ui_LoginWindow(object):
     def setupUi(self, LoginWindow):
         if not LoginWindow.objectName():
             LoginWindow.setObjectName(u"LoginWindow")
-        LoginWindow.resize(788, 561)
+        LoginWindow.resize(819, 561)
         LoginWindow.setStyleSheet(u"QMainWindow {\n"
 "    background-color: #F5F0E8;\n"
 "    color: #2C2A26;\n"
-"}")
+"}\n"
+"/* \u042f\u0432\u043d\u044b\u0435 \u0446\u0432\u0435\u0442\u0430 \u0442\u0435\u043a\u0441\u0442\u0430: \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u043d\u0435 \u0437\u0430\u0432\u0438\u0441\u0438\u0442 \u043e\u0442 \u0442\u0451\u043c\u043d\u043e\u0439 \u0442\u0435\u043c\u044b \u0441\u0438\u0441\u0442\u0435\u043c\u044b */\n"
+"QLabel, QCheckBox, QRadioButton { color: #2C2A26; }\n"
+"QLineEdit, QTextEdit, QTextBrowser, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QComboBox, QListWidget, QTableWidget { color: #2C2A26; }\n"
+"QComboBox QAbstractItemView, QListView, QCalendarWidget QAbstractItemView { background-color: #FFFFFF; color: #2C2A26; selection-background-color: #E8EDE4; selection-color: #2C2A26; }\n"
+"QTextBrowser { background: transparent; border: none; }\n"
+"QToolTip { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; }\n"
+"/* \u0421\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u044f"
+                        ", \u043a\u043e\u0442\u043e\u0440\u044b\u0435 \u043f\u0435\u0440\u0435\u043a\u043b\u044e\u0447\u0430\u0435\u0442 \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0447\u0435\u0440\u0435\u0437 \u0441\u0432\u043e\u0439\u0441\u0442\u0432\u0430 \u0432\u0438\u0434\u0436\u0435\u0442\u043e\u0432 */\n"
+"QLineEdit[error=\"true\"], QTextEdit[error=\"true\"], QPlainTextEdit[error=\"true\"], QComboBox[error=\"true\"], QSpinBox[error=\"true\"], QDoubleSpinBox[error=\"true\"], QDateEdit[error=\"true\"], QListWidget[error=\"true\"] { border: 1px solid #B54A3A; }\n"
+"#status_lb[online=\"true\"] { background-color: #4A6741; border-radius: 3px; }\n"
+"#status_lb[online=\"false\"] { background-color: #B5483A; border-radius: 3px; }\n"
+"")
         self.centralwidget = QWidget(LoginWindow)
         self.centralwidget.setObjectName(u"centralwidget")
         self.mainGlobalLayout = QHBoxLayout(self.centralwidget)
@@ -38,8 +51,8 @@ class Ui_LoginWindow(object):
         self.mainGlobalLayout.setContentsMargins(0, 0, 0, 0)
         self.leftPanel = QFrame(self.centralwidget)
         self.leftPanel.setObjectName(u"leftPanel")
-        self.leftPanel.setFrameShape(QFrame.Shape.NoFrame)
         self.leftPanel.setStyleSheet(u"#leftPanel { background-color: #FFFFFF; border: 1px solid #D4CBBE; }")
+        self.leftPanel.setFrameShape(QFrame.Shape.NoFrame)
         self.leftLayout = QVBoxLayout(self.leftPanel)
         self.leftLayout.setSpacing(16)
         self.leftLayout.setObjectName(u"leftLayout")
@@ -93,13 +106,13 @@ class Ui_LoginWindow(object):
 
         self.passw_in = QLineEdit(self.leftPanel)
         self.passw_in.setObjectName(u"passw_in")
-        self.passw_in.setEchoMode(QLineEdit.EchoMode.Password)
         self.passw_in.setMinimumSize(QSize(0, 35))
         self.passw_in.setStyleSheet(u"QLineEdit { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; border-radius: 4px; padding: 0 10px; width:332px; height:auto; }\n"
 "QLineEdit:hover { border: 1px solid #B8AE9E; }\n"
 "QLineEdit:focus { border: 1px solid #4A6741; }\n"
 "QLineEdit[error=\"true\"] { border: 1px solid #B54A3A; }\n"
 "QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }")
+        self.passw_in.setEchoMode(QLineEdit.EchoMode.Password)
 
         self.passw.addWidget(self.passw_in)
 
@@ -171,15 +184,15 @@ class Ui_LoginWindow(object):
         self.dividerLine.setObjectName(u"dividerLine")
         self.dividerLine.setMinimumSize(QSize(1, 0))
         self.dividerLine.setMaximumSize(QSize(1, 16777215))
-        self.dividerLine.setFrameShape(QFrame.Shape.NoFrame)
         self.dividerLine.setStyleSheet(u"#dividerLine { background-color: #D4CBBE; }")
+        self.dividerLine.setFrameShape(QFrame.Shape.NoFrame)
 
         self.mainGlobalLayout.addWidget(self.dividerLine)
 
         self.rightPanel = QFrame(self.centralwidget)
         self.rightPanel.setObjectName(u"rightPanel")
-        self.rightPanel.setFrameShape(QFrame.Shape.NoFrame)
         self.rightPanel.setStyleSheet(u"#rightPanel { background-color: #EDE6D9; }")
+        self.rightPanel.setFrameShape(QFrame.Shape.NoFrame)
         self.rightLayout = QVBoxLayout(self.rightPanel)
         self.rightLayout.setSpacing(0)
         self.rightLayout.setObjectName(u"rightLayout")
