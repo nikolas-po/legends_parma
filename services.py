@@ -1,0 +1,890 @@
+"""Бизнес-логика: сессия и права, проверка данных, аудит, импорт и экспорт файлов, GPX."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import math
+import re
+import shutil
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+from typing import Any, Optional
+
+import bcrypt
+
+from connection import (
+    AuditRepo,
+    DatabaseError,
+    ImportRepo,
+    PointRepo,
+    ReserveRepo,
+    ReviewRepo,
+    RouteRepo,
+    TourRepo,
+    UserRepo,
+    delete_setting,
+    get_setting,
+    set_setting,
+)
+
+ROLE_GUEST = "Гость"
+ROLE_USER = "Пользователь"
+ROLE_ADMIN = "Администратор"
+ROUTE_TYPES = ("Пеший", "Водный", "Горный")
+TOUR_STATUS_CANCELLED = "Отменён"
+
+LOGIN_PATTERN = re.compile(r"[A-Za-z0-9_]{3,50}")
+
+
+class ServiceError(Exception):
+    pass
+
+
+class ValidationError(ServiceError):
+    """Ошибки проверки данных: поле формы -> сообщение."""
+
+    def __init__(self, errors: dict[str, str]):
+        super().__init__("; ".join(errors.values()))
+        self.errors = errors
+
+
+class PermissionDenied(ServiceError):
+    pass
+
+
+class FileAccessError(ServiceError):
+    pass
+
+
+@dataclass
+class Session:
+    user_id: Optional[int]
+    login: str
+    name: str
+    role: str
+    is_guest: bool = False
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == ROLE_ADMIN
+
+    def can_edit_route(self, author_id: int) -> bool:
+        if self.is_guest:
+            return False
+        return self.is_admin or self.user_id == author_id
+
+
+_session: Optional[Session] = None
+
+
+def get_session() -> Optional[Session]:
+    return _session
+
+
+def set_session(session: Optional[Session]) -> None:
+    global _session
+    _session = session
+
+
+def guest_session() -> Session:
+    session = Session(None, "guest", ROLE_GUEST, ROLE_GUEST, True)
+    set_session(session)
+    return session
+
+
+def require_user(session: Optional[Session]) -> Session:
+    if session is None or session.is_guest:
+        raise PermissionDenied("Действие доступно только после входа в систему")
+    return session
+
+
+def require_admin(session: Optional[Session]) -> Session:
+    session = require_user(session)
+    if not session.is_admin:
+        raise PermissionDenied("Действие доступно только администратору")
+    return session
+
+
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt(rounds=12)).decode("utf-8")
+
+
+def check_password(password: str, password_hash: str) -> bool:
+    try:
+        return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+    except ValueError:
+        return False
+
+
+def validate_registration(login: str, name: str, password: str, password2: str) -> dict[str, str]:
+    errors: dict[str, str] = {}
+    if not LOGIN_PATTERN.fullmatch(login):
+        errors["login"] = "Логин: 3–50 символов, латиница, цифры и «_»"
+    if not name.strip():
+        errors["name"] = "Укажите имя"
+    elif len(name.strip()) > 100:
+        errors["name"] = "Имя не длиннее 100 символов"
+    if (
+        len(password) < 8
+        or not re.search(r"[A-Za-zА-Яа-яЁё]", password)
+        or not re.search(r"\d", password)
+    ):
+        errors["password"] = "Пароль: не менее 8 символов, буквы и цифры"
+    if password != password2:
+        errors["password2"] = "Пароль и подтверждение не совпадают"
+    return errors
+
+
+def register_user(login: str, name: str, password: str, password2: str) -> None:
+    errors = validate_registration(login, name, password, password2)
+    if errors:
+        raise ValidationError(errors)
+    if UserRepo.login_exists(login):
+        raise ValidationError({"login": "Логин уже занят"})
+    user_id = UserRepo.create(login, name.strip(), hash_password(password), ROLE_USER)
+    AuditRepo.log("Регистрация", "Успех", user_id, login)
+
+
+def _lock_message(seconds: int) -> str:
+    minutes = max(1, math.ceil(seconds / 60))
+    return f"Вход заблокирован из-за неудачных попыток. Повторите через {minutes} мин."
+
+
+def authenticate(login: str, password: str) -> Session:
+    login = login.strip()
+    if not login or not password:
+        raise ServiceError("Введите логин и пароль")
+    remaining = AuditRepo.login_lock_remaining(login)
+    if remaining:
+        raise ServiceError(_lock_message(remaining))
+
+    user = UserRepo.find_by_login(login)
+    if user is None or not check_password(password, user["password_hash"]):
+        AuditRepo.log("Вход", "Ошибка", user["id"] if user else None, login, "Неверные данные")
+        remaining = AuditRepo.login_lock_remaining(login)
+        if remaining:
+            raise ServiceError(_lock_message(remaining))
+        raise ServiceError("Неверный логин или пароль")
+    if user["is_blocked"]:
+        AuditRepo.log("Вход", "Ошибка", user["id"], login, "Учётная запись заблокирована")
+        raise ServiceError("Учётная запись заблокирована администратором")
+
+    session = Session(user["id"], user["login"], user["name"], user["role"], False)
+    set_session(session)
+    AuditRepo.log("Вход", "Успех", user["id"], login)
+    return session
+
+
+def remembered_login() -> str:
+    return get_setting("remember_login", "")
+
+
+def remember_login(login: Optional[str]) -> None:
+    if login:
+        set_setting("remember_login", login)
+    else:
+        delete_setting("remember_login")
+
+
+def _clean(value: Optional[str]) -> str:
+    return (value or "").strip()
+
+
+def validate_route(data: dict) -> dict[str, str]:
+    errors: dict[str, str] = {}
+    if not _clean(data.get("name")):
+        errors["name"] = "Название обязательно"
+    elif len(data["name"].strip()) > 150:
+        errors["name"] = "Название не длиннее 150 символов"
+    if data.get("route_type") not in ROUTE_TYPES:
+        errors["route_type"] = "Выберите тип маршрута"
+    if not _clean(data.get("region")):
+        errors["region"] = "Регион обязателен"
+    elif len(data["region"].strip()) > 100:
+        errors["region"] = "Регион не длиннее 100 символов"
+    if not data.get("distance_km") or data["distance_km"] <= 0:
+        errors["distance_km"] = "Протяжённость должна быть больше 0"
+    elif data["distance_km"] > 999999.99:
+        errors["distance_km"] = "Протяжённость не больше 999999,99 км"
+    if not data.get("duration_h") or data["duration_h"] <= 0:
+        errors["duration_h"] = "Время должно быть больше 0"
+    elif data["duration_h"] > 9999.99:
+        errors["duration_h"] = "Время не больше 9999,99 ч"
+    return errors
+
+
+def validate_point(point: dict) -> dict[str, str]:
+    errors: dict[str, str] = {}
+    if not _clean(point.get("name")):
+        errors["point_name"] = "Укажите название точки"
+    if not -90 <= point.get("latitude", 0) <= 90:
+        errors["point_lat"] = "Широта должна быть от −90 до 90"
+    if not -180 <= point.get("longitude", 0) <= 180:
+        errors["point_lon"] = "Долгота должна быть от −180 до 180"
+    if point.get("altitude_m", 0) < 0:
+        errors["point_alt"] = "Высота не может быть отрицательной"
+    if not point.get("reserve_id"):
+        errors["point_reserve"] = "Выберите заповедник"
+    return errors
+
+
+def save_route(
+    session: Optional[Session], route_id: Optional[int], data: dict, new_points: list[dict]
+) -> int:
+    session = require_user(session)
+    errors = validate_route(data)
+    if errors:
+        raise ValidationError(errors)
+    if route_id is not None:
+        route = RouteRepo.get(route_id)
+        if route is None or route["is_deleted"]:
+            raise ServiceError("Маршрут не найден")
+        if not session.can_edit_route(route["user_account_id"]):
+            raise PermissionDenied("Изменять маршрут может его автор или администратор")
+    clean = {
+        "name": data["name"].strip(),
+        "description": _clean(data.get("description")),
+        "route_type": data["route_type"],
+        "distance_km": round(float(data["distance_km"]), 2),
+        "duration_h": round(float(data["duration_h"]), 2),
+        "region": data["region"].strip(),
+    }
+    saved_id = RouteRepo.save(route_id, clean, new_points, session.user_id)
+    action = "Изменение маршрута" if route_id else "Создание маршрута"
+    AuditRepo.log(action, "Успех", session.user_id, clean["name"], f"id={saved_id}")
+    return saved_id
+
+
+def delete_route(session: Optional[Session], route: dict) -> None:
+    session = require_user(session)
+    if not session.can_edit_route(route["user_account_id"]):
+        raise PermissionDenied("Удалять маршрут может его автор или администратор")
+    RouteRepo.soft_delete(route["id"])
+    AuditRepo.log("Удаление маршрута", "Успех", session.user_id, route["name"], f"id={route['id']}")
+
+
+def restore_route(session: Optional[Session], route: dict) -> None:
+    session = require_admin(session)
+    RouteRepo.restore(route["id"])
+    AuditRepo.log(
+        "Восстановление маршрута", "Успех", session.user_id, route["name"], f"id={route['id']}"
+    )
+
+
+def purge_trash() -> int:
+    count = RouteRepo.purge_expired()
+    if count:
+        AuditRepo.log("Очистка корзины", "Успех", None, "route", f"Удалено окончательно: {count}")
+    return count
+
+
+def save_review(
+    session: Optional[Session], route_id: int, rating: int, text: str
+) -> bool:
+    """Сохраняет отзыв; возвращает True, если изменён ранее оставленный отзыв."""
+    session = require_user(session)
+    errors: dict[str, str] = {}
+    if not 1 <= rating <= 5:
+        errors["rating"] = "Оценка должна быть от 1 до 5"
+    if not _clean(text):
+        errors["text"] = "Введите текст отзыва"
+    elif len(text.strip()) > 2000:
+        errors["text"] = "Отзыв не длиннее 2000 символов"
+    if errors:
+        raise ValidationError(errors)
+    existing = ReviewRepo.get_user_review(route_id, session.user_id)
+    if existing:
+        ReviewRepo.update(existing["id"], rating, text.strip())
+    else:
+        ReviewRepo.create(route_id, session.user_id, rating, text.strip())
+    AuditRepo.log(
+        "Изменение отзыва" if existing else "Создание отзыва",
+        "Успех", session.user_id, f"route_id={route_id}", f"Оценка: {rating}",
+    )
+    return existing is not None
+
+
+def validate_tour(name: str, start: date, end: date, status_id: Any, route_ids: list[int]) -> dict[str, str]:
+    errors: dict[str, str] = {}
+    if not _clean(name):
+        errors["name"] = "Укажите название тура"
+    elif len(name.strip()) > 150:
+        errors["name"] = "Название не длиннее 150 символов"
+    if end < start:
+        errors["end"] = "Дата окончания не может быть раньше даты начала"
+    if not status_id:
+        errors["status"] = "Выберите статус"
+    if not route_ids:
+        errors["routes"] = "Выберите хотя бы один маршрут"
+    return errors
+
+
+def can_edit_tour(session: Optional[Session], tour: dict) -> bool:
+    if session is None or session.is_guest:
+        return False
+    return session.is_admin or session.user_id == tour["user_account_id"]
+
+
+def save_tour(
+    session: Optional[Session],
+    tour_id: Optional[int],
+    name: str,
+    start: date,
+    end: date,
+    status_id: Any,
+    route_ids: list[int],
+) -> int:
+    session = require_user(session)
+    errors = validate_tour(name, start, end, status_id, route_ids)
+    if errors:
+        raise ValidationError(errors)
+    if tour_id is not None:
+        tour = TourRepo.get(tour_id)
+        if tour is None:
+            raise ServiceError("Тур не найден")
+        if not can_edit_tour(session, tour):
+            raise PermissionDenied("Изменять тур может его организатор или администратор")
+    saved_id = TourRepo.save(tour_id, name.strip(), start, end, status_id, session.user_id, route_ids)
+    AuditRepo.log(
+        "Изменение тура" if tour_id else "Планирование тура",
+        "Успех", session.user_id, name.strip(), f"id={saved_id}",
+    )
+    return saved_id
+
+
+def change_tour_status(session: Optional[Session], tour: dict, status_id: int, status_name: str) -> None:
+    session = require_user(session)
+    if not can_edit_tour(session, tour):
+        raise PermissionDenied("Менять статус тура может его организатор или администратор")
+    TourRepo.set_status(tour["id"], status_id)
+    AuditRepo.log(
+        "Изменение статуса тура", "Успех", session.user_id, tour["name"], f"Статус: {status_name}"
+    )
+
+
+def change_user_role(session: Optional[Session], user: dict, role: str) -> None:
+    session = require_admin(session)
+    if role not in (ROLE_USER, ROLE_ADMIN):
+        raise ServiceError("Недопустимая роль")
+    if user["id"] == session.user_id:
+        raise ServiceError("Нельзя изменить собственную роль")
+    UserRepo.set_role(user["id"], role)
+    AuditRepo.log("Изменение роли", "Успех", session.user_id, user["login"], f"Новая роль: {role}")
+
+
+def set_user_blocked(session: Optional[Session], user: dict, blocked: bool) -> None:
+    session = require_admin(session)
+    if user["id"] == session.user_id:
+        raise ServiceError("Нельзя заблокировать собственную учётную запись")
+    UserRepo.set_blocked(user["id"], blocked)
+    AuditRepo.log(
+        "Блокировка пользователя" if blocked else "Разблокировка пользователя",
+        "Успех", session.user_id, user["login"],
+    )
+
+
+def _gpx_number(value: Any) -> str:
+    return format(float(value), "f").rstrip("0").rstrip(".") or "0"
+
+
+def build_gpx(route: dict, points: list[dict], waypoints: bool = True, elevations: bool = True) -> bytes:
+    if not points:
+        raise ServiceError("У маршрута нет точек: экспорт в GPX невозможен")
+    gpx = ET.Element(
+        "gpx", {"version": "1.1", "creator": "Легенды Пармы",
+                "xmlns": "http://www.topografix.com/GPX/1/1"}
+    )
+
+    def add_point(parent: ET.Element, tag: str, point: dict) -> None:
+        element = ET.SubElement(
+            parent, tag,
+            {"lat": _gpx_number(point["latitude"]), "lon": _gpx_number(point["longitude"])},
+        )
+        if elevations:
+            ET.SubElement(element, "ele").text = _gpx_number(point["altitude_m"])
+        ET.SubElement(element, "name").text = point["name"]
+
+    if waypoints:
+        for point in points:
+            add_point(gpx, "wpt", point)
+    track = ET.SubElement(gpx, "trk")
+    ET.SubElement(track, "name").text = route["name"]
+    segment = ET.SubElement(track, "trkseg")
+    for point in points:
+        add_point(segment, "trkpt", point)
+    ET.indent(gpx)
+    return ET.tostring(gpx, encoding="utf-8", xml_declaration=True)
+
+
+def write_file(path: str, data: bytes) -> None:
+    target = Path(path)
+    try:
+        free = shutil.disk_usage(target.parent).free
+    except OSError as exc:
+        raise FileAccessError("Нет доступа к выбранной папке") from exc
+    if free < len(data):
+        raise FileAccessError("Недостаточно места на диске")
+    try:
+        target.write_bytes(data)
+    except OSError as exc:
+        raise FileAccessError("Нет доступа к файлу или недостаточно места на диске") from exc
+
+
+def export_gpx(
+    session: Optional[Session], route: dict, points: list[dict], path: str,
+    waypoints: bool, elevations: bool,
+) -> None:
+    session = require_user(session)
+    write_file(path, build_gpx(route, points, waypoints, elevations))
+    AuditRepo.log("Экспорт GPX", "Успех", session.user_id, route["name"], path)
+
+
+DATASETS: dict[str, dict] = {
+    "routes": {
+        "title": "Маршруты",
+        "columns": [
+            ("name", "Название"), ("route_type", "Тип"), ("distance_km", "Протяжённость"),
+            ("duration_h", "Время"), ("region", "Регион"), ("rating", "Рейтинг"),
+        ],
+    },
+    "points": {
+        "title": "Точки",
+        "columns": [
+            ("name", "Название"), ("latitude", "Широта"), ("longitude", "Долгота"),
+            ("altitude_m", "Высота"), ("reserve", "Заповедник"), ("description", "Описание"),
+        ],
+    },
+    "reserves": {
+        "title": "Заповедники",
+        "columns": [("name", "Название"), ("region", "Регион"), ("description", "Описание")],
+    },
+}
+EXPORT_FORMATS = ("CSV", "Excel", "JSON")
+FORMAT_EXTENSIONS = {"CSV": ".csv", "Excel": ".xlsx", "JSON": ".json"}
+
+
+def load_dataset(key: str) -> list[dict]:
+    if key == "routes":
+        return [
+            {
+                "name": r["name"], "route_type": r["route_type"],
+                "distance_km": float(r["distance_km"]), "duration_h": float(r["duration_h"]),
+                "region": r["region"],
+                "rating": round(float(r["avg_rating"]), 1) if r["avg_rating"] else None,
+            }
+            for r in RouteRepo.list()
+        ]
+    if key == "points":
+        return [
+            {
+                "name": p["name"], "latitude": float(p["latitude"]),
+                "longitude": float(p["longitude"]), "altitude_m": float(p["altitude_m"]),
+                "reserve": p["reserve"], "description": p["description"],
+            }
+            for p in PointRepo.list_all()
+        ]
+    if key == "reserves":
+        return [
+            {"name": r["name"], "region": r["region"], "description": r["description"]}
+            for r in ReserveRepo.list_all()
+        ]
+    raise ServiceError("Неизвестный набор данных")
+
+
+def _csv_value(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, float):
+        return str(value).replace(".", ",")
+    return str(value)
+
+
+def _csv_bytes(columns: list[str], rows: list[dict]) -> bytes:
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
+    writer.writerow(columns)
+    for row in rows:
+        writer.writerow([_csv_value(row.get(c)) for c in columns])
+    return buffer.getvalue().encode("utf-8-sig")
+
+
+def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    for title, (columns, rows) in sheets.items():
+        sheet = workbook.create_sheet(title)
+        sheet.append(columns)
+        for row in rows:
+            sheet.append([row.get(c) for c in columns])
+        for index, column in enumerate(columns, 1):
+            width = max([len(column)] + [len(str(r.get(column) or "")) for r in rows[:200]])
+            sheet.column_dimensions[sheet.cell(1, index).column_letter].width = min(width + 2, 60)
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def export_data(
+    session: Optional[Session],
+    dataset: Optional[str],
+    columns: Optional[list[str]],
+    fmt: str,
+    path: str,
+) -> list[str]:
+    """Экспортирует набор данных (None — все наборы). Возвращает пути записанных файлов."""
+    session = require_user(session)
+    if fmt not in EXPORT_FORMATS:
+        raise ServiceError("Неизвестный формат файла")
+    keys = [dataset] if dataset else list(DATASETS)
+    prepared: dict[str, tuple[list[str], list[dict]]] = {}
+    for key in keys:
+        available = [c for c, _ in DATASETS[key]["columns"]]
+        chosen = [c for c in available if columns is None or c in columns]
+        if not chosen:
+            raise ServiceError("Выберите хотя бы одну колонку")
+        prepared[key] = (chosen, load_dataset(key))
+
+    written: list[str] = []
+    if fmt == "CSV":
+        base = Path(path)
+        for key, (cols, rows) in prepared.items():
+            target = base if len(prepared) == 1 else base.with_name(f"{base.stem}_{key}{base.suffix or '.csv'}")
+            write_file(str(target), _csv_bytes(cols, rows))
+            written.append(str(target))
+    elif fmt == "Excel":
+        write_file(path, _excel_bytes({DATASETS[k]["title"]: v for k, v in prepared.items()}))
+        written.append(path)
+    else:
+        payload: Any
+        if len(prepared) == 1:
+            cols, rows = next(iter(prepared.values()))
+            payload = [{c: r.get(c) for c in cols} for r in rows]
+        else:
+            payload = {k: [{c: r.get(c) for c in cols} for r in rows] for k, (cols, rows) in prepared.items()}
+        write_file(path, json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8"))
+        written.append(path)
+    names = ", ".join(DATASETS[k]["title"] for k in prepared)
+    AuditRepo.log("Экспорт данных", "Успех", session.user_id, path, f"{names}; формат {fmt}")
+    return written
+
+
+@dataclass
+class ImportResult:
+    dataset: str
+    added: int = 0
+    updated: int = 0
+    skipped: int = 0
+    errors: list[tuple[int, str, str]] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
+
+    def summary(self) -> str:
+        return f"Добавлено {self.added} · обновлено {self.updated} · пропущено {self.skipped}"
+
+
+IMPORT_REQUIRED = {
+    "routes": ["name", "route_type", "distance_km", "duration_h", "region"],
+    "points": ["name", "latitude", "longitude", "reserve"],
+    "reserves": ["name", "region"],
+}
+MAX_REPORTED_ERRORS = 1000
+
+
+def _normalize_cell(value: Any) -> Any:
+    if isinstance(value, str):
+        value = value.strip()
+        return value or None
+    return value
+
+
+def _read_csv(path: str) -> list[dict]:
+    with open(path, encoding="utf-8-sig", newline="") as handle:
+        first = handle.readline()
+        delimiter = ";" if ";" in first or "," not in first else ","
+        handle.seek(0)
+        return [dict(r) for r in csv.DictReader(handle, delimiter=delimiter)]
+
+
+def _read_excel(path: str) -> list[dict]:
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        sheet = workbook.worksheets[0]
+        rows = sheet.iter_rows(values_only=True)
+        header = next(rows, None)
+        if not header:
+            return []
+        names = [str(h).strip() if h is not None else "" for h in header]
+        return [dict(zip(names, row)) for row in rows if any(c is not None for c in row)]
+    finally:
+        workbook.close()
+
+
+def _read_json(path: str, dataset: Optional[str]) -> list[dict]:
+    with open(path, encoding="utf-8-sig") as handle:
+        data = json.load(handle)
+    if isinstance(data, dict):
+        keys = [dataset] if dataset else list(IMPORT_REQUIRED)
+        data = next((data[k] for k in keys if isinstance(data.get(k), list)), None)
+    if not isinstance(data, list) or not all(isinstance(r, dict) for r in data):
+        raise ServiceError("JSON должен содержать список объектов")
+    return data
+
+
+def read_import_file(path: str, dataset: Optional[str]) -> list[dict]:
+    suffix = Path(path).suffix.lower()
+    try:
+        if suffix == ".csv":
+            raw = _read_csv(path)
+        elif suffix in (".xlsx", ".xlsm"):
+            raw = _read_excel(path)
+        elif suffix == ".json":
+            raw = _read_json(path, dataset)
+        else:
+            raise ServiceError("Поддерживаются файлы CSV, Excel (.xlsx) и JSON")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise FileAccessError("Не удалось прочитать файл: нет доступа или неверная кодировка") from exc
+    except (json.JSONDecodeError, csv.Error) as exc:
+        raise ServiceError("Файл повреждён или имеет неверный формат") from exc
+    except ServiceError:
+        raise
+    except Exception as exc:
+        raise ServiceError("Не удалось разобрать файл: проверьте формат") from exc
+    return [
+        {str(k).strip().lower(): _normalize_cell(v) for k, v in row.items() if k is not None}
+        for row in raw
+    ]
+
+
+def detect_dataset(columns: set[str]) -> str:
+    if {"latitude", "longitude"} <= columns:
+        return "points"
+    if "route_type" in columns:
+        return "routes"
+    return "reserves"
+
+
+def _to_float(value: Any) -> Optional[float]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    try:
+        return float(str(value).replace(" ", "").replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+
+
+class _RowChecker:
+    def __init__(self, errors: list[tuple[int, str, str]]):
+        self.errors = errors
+        self.line = 0
+
+    def error(self, field_name: str, reason: str) -> None:
+        self.errors.append((self.line, field_name, reason))
+
+    def text(self, row: dict, name: str, required: bool, max_len: int) -> Optional[str]:
+        value = row.get(name)
+        if value is None:
+            if required:
+                self.error(name, "не может быть пустым")
+            return None
+        value = str(value)
+        if len(value) > max_len:
+            self.error(name, f"длина больше {max_len} символов")
+            return None
+        return value
+
+    def number(self, row: dict, name: str, required: bool, low: float, high: float,
+               exclusive_low: bool = False) -> Optional[float]:
+        value = row.get(name)
+        if value is None:
+            if required:
+                self.error(name, "не может быть пустым")
+            return None
+        number = _to_float(value)
+        if number is None or math.isnan(number):
+            self.error(name, "ожидается число")
+            return None
+        if number < low or number > high or (exclusive_low and number == low):
+            bound = f"больше {low:g}" if exclusive_low else f"не меньше {low:g}"
+            self.error(name, f"значение должно быть {bound} и не больше {high:g}")
+            return None
+        return number
+
+
+def _check_routes(rows: list[dict], errors: list) -> tuple[list[dict], int]:
+    checker = _RowChecker(errors)
+    types = {t.casefold(): t for t in ROUTE_TYPES}
+    records, seen, duplicates = [], set(), 0
+    for index, row in enumerate(rows, 2):
+        checker.line = index
+        before = len(errors)
+        name = checker.text(row, "name", True, 150)
+        region = checker.text(row, "region", True, 100)
+        description = checker.text(row, "description", False, 65000)
+        raw_type = row.get("route_type")
+        route_type = types.get(str(raw_type).casefold()) if raw_type is not None else None
+        if raw_type is None:
+            checker.error("route_type", "не может быть пустым")
+        elif route_type is None:
+            checker.error("route_type", f"неизвестный тип «{raw_type}» (Пеший, Водный, Горный)")
+        distance = checker.number(row, "distance_km", True, 0, 999999.99, exclusive_low=True)
+        duration = checker.number(row, "duration_h", True, 0, 9999.99, exclusive_low=True)
+        if len(errors) > before:
+            continue
+        key = (name.casefold(), region.casefold())
+        if key in seen:
+            duplicates += 1
+            continue
+        seen.add(key)
+        records.append({
+            "name": name, "region": region, "description": description,
+            "route_type": route_type, "distance_km": distance, "duration_h": duration,
+        })
+    return records, duplicates
+
+
+def _check_points(rows: list[dict], errors: list) -> tuple[list[dict], int]:
+    checker = _RowChecker(errors)
+    reserves = {r["name"].casefold(): r["id"] for r in ReserveRepo.list_all()}
+    route_names = {r["name"].casefold() for r in RouteRepo.list()}
+    records, seen, duplicates = [], set(), 0
+    for index, row in enumerate(rows, 2):
+        checker.line = index
+        before = len(errors)
+        name = checker.text(row, "name", True, 150)
+        description = checker.text(row, "description", False, 65000)
+        lat = checker.number(row, "latitude", True, -90, 90)
+        lon = checker.number(row, "longitude", True, -180, 180)
+        altitude = checker.number(row, "altitude_m", False, 0, 99999)
+        reserve = checker.text(row, "reserve", True, 150)
+        reserve_id = None
+        if reserve is not None:
+            reserve_id = reserves.get(reserve.casefold())
+            if reserve_id is None:
+                checker.error("reserve", f"заповедник «{reserve}» не найден в справочнике")
+        route = checker.text(row, "route", False, 150)
+        if route is not None and route.casefold() not in route_names:
+            checker.error("route", f"маршрут «{route}» не найден")
+        if len(errors) > before:
+            continue
+        key = (name.casefold(), round(lat, 6), round(lon, 6), (route or "").casefold())
+        if key in seen:
+            duplicates += 1
+            continue
+        seen.add(key)
+        records.append({
+            "name": name, "description": description, "latitude": lat, "longitude": lon,
+            "altitude_m": altitude or 0.0, "reserve_id": reserve_id, "route": route,
+        })
+    return records, duplicates
+
+
+def _check_reserves(rows: list[dict], errors: list) -> tuple[list[dict], int]:
+    checker = _RowChecker(errors)
+    records, seen, duplicates = [], set(), 0
+    for index, row in enumerate(rows, 2):
+        checker.line = index
+        before = len(errors)
+        name = checker.text(row, "name", True, 150)
+        region = checker.text(row, "region", True, 100)
+        description = checker.text(row, "description", False, 65000)
+        if len(errors) > before:
+            continue
+        if name.casefold() in seen:
+            duplicates += 1
+            continue
+        seen.add(name.casefold())
+        records.append({"name": name, "region": region, "description": description})
+    return records, duplicates
+
+
+def import_data(session: Optional[Session], path: str, dataset: Optional[str]) -> ImportResult:
+    """Импортирует файл одной транзакцией. При любой ошибке данные не изменяются."""
+    session = require_user(session)
+    file_name = Path(path).name
+    try:
+        rows = read_import_file(path, dataset)
+    except ServiceError as exc:
+        AuditRepo.log("Импорт данных", "Ошибка", session.user_id, file_name, str(exc))
+        raise
+    if not rows:
+        AuditRepo.log("Импорт данных", "Ошибка", session.user_id, file_name, "Файл пуст")
+        raise ServiceError("Файл не содержит данных")
+
+    columns = set().union(*(row.keys() for row in rows))
+    dataset = dataset or detect_dataset(columns)
+    result = ImportResult(dataset)
+
+    missing = [c for c in IMPORT_REQUIRED[dataset] if c not in columns]
+    if missing:
+        result.errors = [(1, c, "обязательная колонка не найдена в файле") for c in missing]
+        AuditRepo.log(
+            "Импорт данных", "Ошибка", session.user_id, file_name,
+            f"{DATASETS[dataset]['title']}: нет колонок {', '.join(missing)}",
+        )
+        return result
+
+    checker = {"routes": _check_routes, "points": _check_points, "reserves": _check_reserves}[dataset]
+    records, duplicates = checker(rows, result.errors)
+    if result.errors:
+        total = len(result.errors)
+        del result.errors[MAX_REPORTED_ERRORS:]
+        AuditRepo.log(
+            "Импорт данных", "Ошибка", session.user_id, file_name,
+            f"{DATASETS[dataset]['title']}: ошибок {total}, данные не изменены",
+        )
+        return result
+
+    try:
+        if dataset == "routes":
+            added, updated, skipped = ImportRepo.routes(records, session.user_id)
+        elif dataset == "points":
+            added, updated, skipped = ImportRepo.points(records)
+        else:
+            added, updated, skipped = ImportRepo.reserves(records)
+    except DatabaseError as exc:
+        result.errors = [(0, "—", f"{exc}. Все изменения отменены")]
+        AuditRepo.log(
+            "Импорт данных", "Ошибка", session.user_id, file_name, f"Откат транзакции: {exc}"
+        )
+        return result
+
+    result.added, result.updated, result.skipped = added, updated, skipped + duplicates
+    AuditRepo.log(
+        "Импорт данных", "Успех", session.user_id, file_name,
+        f"{DATASETS[dataset]['title']}: добавлено {result.added}, обновлено {result.updated}, "
+        f"пропущено {result.skipped}",
+    )
+    return result
+
+
+AUDIT_EXPORT_COLUMNS = ["Дата/время", "Пользователь", "Действие", "Объект", "Результат", "Детали"]
+
+
+def export_audit(session: Optional[Session], rows: list[dict], path: str) -> None:
+    session = require_admin(session)
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
+    writer.writerow(AUDIT_EXPORT_COLUMNS)
+    for row in rows:
+        writer.writerow([
+            row["created_at"].strftime("%d.%m.%Y %H:%M:%S"), row["user_login"] or "",
+            row["action"], row["object"] or "", row["result"], row["details"] or "",
+        ])
+    write_file(path, buffer.getvalue().encode("utf-8-sig"))
+    AuditRepo.log("Экспорт журнала аудита", "Успех", session.user_id, path, f"Записей: {len(rows)}")
+
+
+def log_settings_change(session: Optional[Session], what: str) -> None:
+    session = require_admin(session)
+    AuditRepo.log("Изменение настроек", "Успех", session.user_id, what)
