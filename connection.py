@@ -1,0 +1,757 @@
+"""Слой данных: MySQL (репозитории) и локальный SQLite (настройки, кеш API, очередь синхронизации).
+
+Все SQL-запросы приложения находятся в этом модуле.
+"""
+from __future__ import annotations
+
+import sqlite3
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta
+from typing import Any, Generator, Optional
+
+import mysql.connector
+from mysql.connector import Error as MySQLError
+from mysql.connector import IntegrityError
+
+from config import (
+    DB_CONFIG,
+    LOGIN_LOCK_MINUTES,
+    LOGIN_MAX_ATTEMPTS,
+    SOFT_DELETE_DAYS,
+    SQLITE_PATH,
+    mysql_utc_offset,
+)
+
+
+class DatabaseError(Exception):
+    pass
+
+
+class IntegrityViolation(DatabaseError):
+    pass
+
+
+def _convert_error(exc: MySQLError) -> DatabaseError:
+    message = getattr(exc, "msg", None) or str(exc)
+    if isinstance(exc, IntegrityError):
+        return IntegrityViolation(f"Нарушено ограничение данных: {message}")
+    return DatabaseError(f"Ошибка базы данных: {message}")
+
+
+def get_mysql_connection():
+    try:
+        conn = mysql.connector.connect(**DB_CONFIG)
+        cursor = conn.cursor()
+        cursor.execute("SET time_zone = %s", (mysql_utc_offset(),))
+        cursor.close()
+        return conn
+    except MySQLError as exc:
+        raise DatabaseError(f"Не удалось подключиться к MySQL: {exc}") from exc
+
+
+def _safe_rollback(conn) -> None:
+    try:
+        conn.rollback()
+    except MySQLError:
+        pass
+
+
+@contextmanager
+def mysql_cursor() -> Generator[Any, None, None]:
+    """Курсор с транзакцией: commit при успехе, rollback при любой ошибке."""
+    conn = get_mysql_connection()
+    cursor = None
+    try:
+        cursor = conn.cursor(dictionary=True, buffered=True)
+        yield cursor
+        conn.commit()
+    except MySQLError as exc:
+        _safe_rollback(conn)
+        raise _convert_error(exc) from exc
+    except Exception:
+        _safe_rollback(conn)
+        raise
+    finally:
+        if cursor is not None:
+            cursor.close()
+        conn.close()
+
+
+def check_mysql_connection() -> tuple[bool, str]:
+    try:
+        conn = get_mysql_connection()
+        conn.ping(reconnect=False, attempts=1, delay=0)
+        conn.close()
+        return True, "Соединение с MySQL установлено"
+    except Exception as exc:
+        return False, str(exc)
+
+
+def get_sqlite_connection() -> sqlite3.Connection:
+    conn = sqlite3.connect(str(SQLITE_PATH), timeout=10)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_sqlite() -> None:
+    SQLITE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = get_sqlite_connection()
+    try:
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS api_cache (
+                cache_key  TEXT PRIMARY KEY,
+                service    TEXT NOT NULL,
+                response   TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                expires_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS sync_queue (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                service        TEXT NOT NULL,
+                request_params TEXT NOT NULL,
+                status         TEXT NOT NULL DEFAULT 'В очереди',
+                created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+                last_error     TEXT
+            );
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key   TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@contextmanager
+def sqlite_cursor() -> Generator[sqlite3.Cursor, None, None]:
+    conn = get_sqlite_connection()
+    try:
+        cur = conn.cursor()
+        yield cur
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def get_setting(key: str, default: str = "") -> str:
+    with sqlite_cursor() as cur:
+        cur.execute("SELECT value FROM app_settings WHERE key = ?", (key,))
+        row = cur.fetchone()
+        return row["value"] if row else default
+
+
+def set_setting(key: str, value: str) -> None:
+    with sqlite_cursor() as cur:
+        cur.execute(
+            "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)", (key, value)
+        )
+
+
+def delete_setting(key: str) -> None:
+    with sqlite_cursor() as cur:
+        cur.execute("DELETE FROM app_settings WHERE key = ?", (key,))
+
+
+def _like(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+class UserRepo:
+    @staticmethod
+    def find_by_login(login: str) -> Optional[dict]:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT id, login, name, password_hash, role, is_blocked "
+                "FROM user_account WHERE login = %s",
+                (login,),
+            )
+            return cur.fetchone()
+
+    @staticmethod
+    def login_exists(login: str) -> bool:
+        with mysql_cursor() as cur:
+            cur.execute("SELECT 1 FROM user_account WHERE login = %s LIMIT 1", (login,))
+            return cur.fetchone() is not None
+
+    @staticmethod
+    def create(login: str, name: str, password_hash: str, role: str = "Пользователь") -> int:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "INSERT INTO user_account (login, name, password_hash, role, is_blocked) "
+                "VALUES (%s, %s, %s, %s, 0)",
+                (login, name, password_hash, role),
+            )
+            return cur.lastrowid
+
+    @staticmethod
+    def list_all() -> list[dict]:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT u.id, u.login, u.name, u.role, u.is_blocked, "
+                "(SELECT MAX(a.created_at) FROM audit_log a "
+                " WHERE a.user_account_id = u.id AND a.action = 'Вход' AND a.result = 'Успех') "
+                "AS last_login "
+                "FROM user_account u ORDER BY u.login"
+            )
+            return list(cur.fetchall())
+
+    @staticmethod
+    def set_role(user_id: int, role: str) -> None:
+        with mysql_cursor() as cur:
+            cur.execute("UPDATE user_account SET role = %s WHERE id = %s", (role, user_id))
+
+    @staticmethod
+    def set_blocked(user_id: int, blocked: bool) -> None:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "UPDATE user_account SET is_blocked = %s WHERE id = %s",
+                (1 if blocked else 0, user_id),
+            )
+
+
+class AuditRepo:
+    @staticmethod
+    def log(action: str, result: str, user_id=None, object_name=None, details=None) -> None:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "INSERT INTO audit_log (user_account_id, action, object, result, details) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (user_id, action[:50], object_name[:150] if object_name else None, result, details),
+            )
+
+    @staticmethod
+    def login_lock_remaining(login: str) -> int:
+        """Секунд до конца блокировки входа; 0, если вход не заблокирован.
+
+        Блокировка действует, если последние LOGIN_MAX_ATTEMPTS попыток входа неудачны
+        и уложились в LOGIN_LOCK_MINUTES минут.
+        """
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT result, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS age "
+                "FROM audit_log WHERE action = 'Вход' AND object = %s "
+                "ORDER BY created_at DESC, id DESC LIMIT %s",
+                (login, LOGIN_MAX_ATTEMPTS),
+            )
+            rows = cur.fetchall()
+        if len(rows) < LOGIN_MAX_ATTEMPTS or any(r["result"] != "Ошибка" for r in rows):
+            return 0
+        window = LOGIN_LOCK_MINUTES * 60
+        newest, oldest = int(rows[0]["age"]), int(rows[-1]["age"])
+        if oldest - newest > window:
+            return 0
+        return max(0, window - newest)
+
+    @staticmethod
+    def search(
+        date_from: Optional[date] = None,
+        date_to: Optional[date] = None,
+        user_login: Optional[str] = None,
+        action: Optional[str] = None,
+        limit: int = 1000,
+    ) -> list[dict]:
+        sql = (
+            "SELECT a.id, a.created_at, a.action, a.object, a.result, a.details, "
+            "u.login AS user_login "
+            "FROM audit_log a LEFT JOIN user_account u ON u.id = a.user_account_id "
+            "WHERE 1 = 1"
+        )
+        params: list[Any] = []
+        if date_from:
+            sql += " AND a.created_at >= %s"
+            params.append(datetime.combine(date_from, datetime.min.time()))
+        if date_to:
+            sql += " AND a.created_at < %s"
+            params.append(datetime.combine(date_to + timedelta(days=1), datetime.min.time()))
+        if user_login:
+            sql += " AND u.login = %s"
+            params.append(user_login)
+        if action:
+            sql += " AND a.action = %s"
+            params.append(action)
+        sql += " ORDER BY a.created_at DESC, a.id DESC LIMIT %s"
+        params.append(limit)
+        with mysql_cursor() as cur:
+            cur.execute(sql, params)
+            return list(cur.fetchall())
+
+    @staticmethod
+    def actions() -> list[str]:
+        with mysql_cursor() as cur:
+            cur.execute("SELECT DISTINCT action FROM audit_log ORDER BY action")
+            return [r["action"] for r in cur.fetchall()]
+
+    @staticmethod
+    def user_logins() -> list[str]:
+        with mysql_cursor() as cur:
+            cur.execute("SELECT login FROM user_account ORDER BY login")
+            return [r["login"] for r in cur.fetchall()]
+
+
+_ROUTE_SELECT = (
+    "SELECT r.id, r.name, r.description, r.route_type, r.distance_km, r.duration_h, "
+    "r.region, r.is_deleted, r.deleted_at, r.user_account_id, "
+    "COALESCE((SELECT AVG(rev.rating) FROM review rev WHERE rev.route_id = r.id), 0) "
+    "AS avg_rating "
+    "FROM route r"
+)
+
+
+class RouteRepo:
+    @staticmethod
+    def list(
+        search: str = "",
+        route_type: str = "",
+        region: str = "",
+        show_deleted: bool = False,
+    ) -> list[dict]:
+        sql = _ROUTE_SELECT + " WHERE 1 = 1"
+        params: list[Any] = []
+        if not show_deleted:
+            sql += " AND r.is_deleted = 0"
+        if search:
+            sql += " AND r.name LIKE %s"
+            params.append(_like(search))
+        if route_type:
+            sql += " AND r.route_type = %s"
+            params.append(route_type)
+        if region:
+            sql += " AND r.region = %s"
+            params.append(region)
+        sql += " ORDER BY r.name"
+        with mysql_cursor() as cur:
+            cur.execute(sql, params)
+            return list(cur.fetchall())
+
+    @staticmethod
+    def count(show_deleted: bool = False) -> int:
+        sql = "SELECT COUNT(*) AS cnt FROM route"
+        if not show_deleted:
+            sql += " WHERE is_deleted = 0"
+        with mysql_cursor() as cur:
+            cur.execute(sql)
+            return cur.fetchone()["cnt"]
+
+    @staticmethod
+    def regions() -> list[str]:
+        with mysql_cursor() as cur:
+            cur.execute("SELECT DISTINCT region FROM route WHERE is_deleted = 0 ORDER BY region")
+            return [r["region"] for r in cur.fetchall()]
+
+    @staticmethod
+    def region_choices() -> list[str]:
+        """Регионы заповедников и существующих маршрутов для выпадающего списка формы."""
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT region FROM route WHERE is_deleted = 0 AND region <> '' "
+                "UNION SELECT region FROM reserve WHERE region IS NOT NULL AND region <> '' "
+                "ORDER BY region"
+            )
+            return [r["region"] for r in cur.fetchall()]
+
+    @staticmethod
+    def get(route_id: int) -> Optional[dict]:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT r.id, r.name, r.description, r.route_type, r.distance_km, "
+                "r.duration_h, r.region, r.is_deleted, r.deleted_at, r.user_account_id, "
+                "u.login AS author_login, u.name AS author_name, "
+                "COALESCE((SELECT AVG(rev.rating) FROM review rev WHERE rev.route_id = r.id), 0) "
+                "AS avg_rating "
+                "FROM route r JOIN user_account u ON u.id = r.user_account_id "
+                "WHERE r.id = %s",
+                (route_id,),
+            )
+            return cur.fetchone()
+
+    @staticmethod
+    def get_points(route_id: int) -> list[dict]:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT p.id, p.name, p.description, p.latitude, p.longitude, "
+                "p.altitude_m, p.reserve_id, res.name AS reserve_name "
+                "FROM point p "
+                "JOIN point_route pr ON pr.point_id = p.id "
+                "JOIN reserve res ON res.id = p.reserve_id "
+                "WHERE pr.route_id = %s ORDER BY p.id",
+                (route_id,),
+            )
+            return list(cur.fetchall())
+
+    @staticmethod
+    def save(route_id: Optional[int], data: dict, new_points: list[dict], user_id: int) -> int:
+        """Создаёт или обновляет маршрут вместе с новыми точками одной транзакцией."""
+        with mysql_cursor() as cur:
+            if route_id is None:
+                cur.execute(
+                    "INSERT INTO route (name, description, route_type, distance_km, "
+                    "duration_h, region, is_deleted, user_account_id) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, 0, %s)",
+                    (data["name"], data["description"], data["route_type"],
+                     data["distance_km"], data["duration_h"], data["region"], user_id),
+                )
+                route_id = cur.lastrowid
+            else:
+                cur.execute(
+                    "UPDATE route SET name = %s, description = %s, route_type = %s, "
+                    "distance_km = %s, duration_h = %s, region = %s WHERE id = %s",
+                    (data["name"], data["description"], data["route_type"],
+                     data["distance_km"], data["duration_h"], data["region"], route_id),
+                )
+            for p in new_points:
+                cur.execute(
+                    "INSERT INTO point (name, description, latitude, longitude, "
+                    "altitude_m, reserve_id) VALUES (%s, %s, %s, %s, %s, %s)",
+                    (p["name"], p.get("description") or "", p["latitude"], p["longitude"],
+                     p["altitude_m"], p["reserve_id"]),
+                )
+                point_id = cur.lastrowid
+                cur.execute(
+                    "INSERT INTO point_route (route_id, point_id) VALUES (%s, %s)",
+                    (route_id, point_id),
+                )
+            return route_id
+
+    @staticmethod
+    def soft_delete(route_id: int) -> None:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "UPDATE route SET is_deleted = 1, deleted_at = NOW() WHERE id = %s",
+                (route_id,),
+            )
+
+    @staticmethod
+    def restore(route_id: int) -> None:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "UPDATE route SET is_deleted = 0, deleted_at = NULL WHERE id = %s",
+                (route_id,),
+            )
+
+    @staticmethod
+    def purge_expired() -> int:
+        """Окончательно удаляет маршруты, находящиеся в корзине дольше SOFT_DELETE_DAYS."""
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT id FROM route WHERE is_deleted = 1 "
+                "AND deleted_at < (NOW() - INTERVAL %s DAY)",
+                (SOFT_DELETE_DAYS,),
+            )
+            ids = [r["id"] for r in cur.fetchall()]
+            if not ids:
+                return 0
+            placeholders = ",".join(["%s"] * len(ids))
+            cur.execute(f"DELETE FROM point_route WHERE route_id IN ({placeholders})", ids)
+            cur.execute(f"DELETE FROM route_tour WHERE route_id IN ({placeholders})", ids)
+            cur.execute(f"DELETE FROM review WHERE route_id IN ({placeholders})", ids)
+            cur.execute(f"DELETE FROM route WHERE id IN ({placeholders})", ids)
+            return len(ids)
+
+
+class PointRepo:
+    @staticmethod
+    def list_all() -> list[dict]:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT p.id, p.name, p.description, p.latitude, p.longitude, "
+                "p.altitude_m, res.name AS reserve "
+                "FROM point p JOIN reserve res ON res.id = p.reserve_id ORDER BY p.name, p.id"
+            )
+            return list(cur.fetchall())
+
+
+class ReserveRepo:
+    @staticmethod
+    def list_all() -> list[dict]:
+        with mysql_cursor() as cur:
+            cur.execute("SELECT id, name, description, region FROM reserve ORDER BY name")
+            return list(cur.fetchall())
+
+
+class TourRepo:
+    @staticmethod
+    def list(search: str = "") -> list[dict]:
+        sql = (
+            "SELECT t.id, t.name, t.start_date, t.end_date, t.tour_status_id, "
+            "ts.name AS status, t.user_account_id, u.name AS organizer, "
+            "(SELECT COUNT(*) FROM route_tour rt WHERE rt.tour_id = t.id) AS route_count "
+            "FROM tour t "
+            "JOIN tour_status ts ON ts.id = t.tour_status_id "
+            "JOIN user_account u ON u.id = t.user_account_id"
+        )
+        params: list[Any] = []
+        if search:
+            sql += " WHERE t.name LIKE %s"
+            params.append(_like(search))
+        sql += " ORDER BY t.start_date DESC, t.id DESC"
+        with mysql_cursor() as cur:
+            cur.execute(sql, params)
+            return list(cur.fetchall())
+
+    @staticmethod
+    def get(tour_id: int) -> Optional[dict]:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT t.id, t.name, t.start_date, t.end_date, t.tour_status_id, "
+                "t.user_account_id, ts.name AS status, u.name AS organizer "
+                "FROM tour t "
+                "JOIN tour_status ts ON ts.id = t.tour_status_id "
+                "JOIN user_account u ON u.id = t.user_account_id "
+                "WHERE t.id = %s",
+                (tour_id,),
+            )
+            return cur.fetchone()
+
+    @staticmethod
+    def get_routes(tour_id: int) -> list[dict]:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT r.id, r.name, r.route_type, r.distance_km, r.duration_h, r.region, "
+                "r.is_deleted FROM route r JOIN route_tour rt ON rt.route_id = r.id "
+                "WHERE rt.tour_id = %s ORDER BY r.name",
+                (tour_id,),
+            )
+            return list(cur.fetchall())
+
+    @staticmethod
+    def statuses() -> list[dict]:
+        with mysql_cursor() as cur:
+            cur.execute("SELECT id, name FROM tour_status ORDER BY id")
+            return list(cur.fetchall())
+
+    @staticmethod
+    def save(
+        tour_id: Optional[int],
+        name: str,
+        start_date: date,
+        end_date: date,
+        status_id: int,
+        user_id: int,
+        route_ids: list[int],
+    ) -> int:
+        """Создаёт или обновляет тур вместе с составом маршрутов одной транзакцией."""
+        with mysql_cursor() as cur:
+            if tour_id is None:
+                cur.execute(
+                    "INSERT INTO tour (name, start_date, end_date, tour_status_id, "
+                    "user_account_id) VALUES (%s, %s, %s, %s, %s)",
+                    (name, start_date, end_date, status_id, user_id),
+                )
+                tour_id = cur.lastrowid
+            else:
+                cur.execute(
+                    "UPDATE tour SET name = %s, start_date = %s, end_date = %s, "
+                    "tour_status_id = %s WHERE id = %s",
+                    (name, start_date, end_date, status_id, tour_id),
+                )
+                cur.execute("DELETE FROM route_tour WHERE tour_id = %s", (tour_id,))
+            for route_id in route_ids:
+                cur.execute(
+                    "INSERT INTO route_tour (route_id, tour_id) VALUES (%s, %s)",
+                    (route_id, tour_id),
+                )
+            return tour_id
+
+    @staticmethod
+    def set_status(tour_id: int, status_id: int) -> None:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "UPDATE tour SET tour_status_id = %s WHERE id = %s", (status_id, tour_id)
+            )
+
+
+class ReviewRepo:
+    @staticmethod
+    def list_for_route(route_id: int) -> list[dict]:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT rev.id, rev.rating, rev.review_text, rev.review_date, "
+                "u.name AS author_name, u.login AS author_login "
+                "FROM review rev JOIN user_account u ON u.id = rev.user_account_id "
+                "WHERE rev.route_id = %s ORDER BY rev.review_date DESC, rev.id DESC",
+                (route_id,),
+            )
+            return list(cur.fetchall())
+
+    @staticmethod
+    def get_user_review(route_id: int, user_id: int) -> Optional[dict]:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT id, rating, review_text, review_date FROM review "
+                "WHERE route_id = %s AND user_account_id = %s",
+                (route_id, user_id),
+            )
+            return cur.fetchone()
+
+    @staticmethod
+    def create(route_id: int, user_id: int, rating: int, text: str) -> int:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "INSERT INTO review (rating, review_text, review_date, route_id, "
+                "user_account_id) VALUES (%s, %s, CURDATE(), %s, %s)",
+                (rating, text, route_id, user_id),
+            )
+            return cur.lastrowid
+
+    @staticmethod
+    def update(review_id: int, rating: int, text: str) -> None:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "UPDATE review SET rating = %s, review_text = %s, review_date = CURDATE() "
+                "WHERE id = %s",
+                (rating, text, review_id),
+            )
+
+
+class ImportRepo:
+    """Запись проверенных строк импорта; каждая операция выполняется одной транзакцией."""
+
+    @staticmethod
+    def routes(records: list[dict], user_id: int) -> tuple[int, int, int]:
+        added = updated = skipped = 0
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT id, name, description, route_type, distance_km, duration_h, region "
+                "FROM route WHERE is_deleted = 0"
+            )
+            existing = {
+                (r["name"].casefold(), r["region"].casefold()): r for r in cur.fetchall()
+            }
+            for rec in records:
+                key = (rec["name"].casefold(), rec["region"].casefold())
+                old = existing.get(key)
+                if old is None:
+                    cur.execute(
+                        "INSERT INTO route (name, description, route_type, distance_km, "
+                        "duration_h, region, is_deleted, user_account_id) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, 0, %s)",
+                        (rec["name"], rec["description"] or "", rec["route_type"],
+                         rec["distance_km"], rec["duration_h"], rec["region"], user_id),
+                    )
+                    existing[key] = {
+                        "id": cur.lastrowid, "description": rec["description"],
+                        "route_type": rec["route_type"], "distance_km": rec["distance_km"],
+                        "duration_h": rec["duration_h"],
+                    }
+                    added += 1
+                    continue
+                description = (
+                    rec["description"] if rec["description"] is not None else old["description"]
+                )
+                unchanged = (
+                    old["route_type"] == rec["route_type"]
+                    and float(old["distance_km"]) == rec["distance_km"]
+                    and float(old["duration_h"]) == rec["duration_h"]
+                    and (old["description"] or "") == (description or "")
+                )
+                if unchanged:
+                    skipped += 1
+                    continue
+                cur.execute(
+                    "UPDATE route SET route_type = %s, distance_km = %s, duration_h = %s, "
+                    "description = %s WHERE id = %s",
+                    (rec["route_type"], rec["distance_km"], rec["duration_h"],
+                     description, old["id"]),
+                )
+                updated += 1
+        return added, updated, skipped
+
+    @staticmethod
+    def points(records: list[dict]) -> tuple[int, int, int]:
+        added = updated = skipped = 0
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT id, name, description, latitude, longitude, altitude_m, reserve_id "
+                "FROM point"
+            )
+            existing = {
+                (p["name"].casefold(), round(float(p["latitude"]), 6),
+                 round(float(p["longitude"]), 6)): p
+                for p in cur.fetchall()
+            }
+            cur.execute("SELECT id, name FROM route WHERE is_deleted = 0 ORDER BY id DESC")
+            route_ids = {r["name"].casefold(): r["id"] for r in cur.fetchall()}
+            for rec in records:
+                key = (rec["name"].casefold(), round(rec["latitude"], 6),
+                       round(rec["longitude"], 6))
+                old = existing.get(key)
+                if old is None:
+                    cur.execute(
+                        "INSERT INTO point (name, description, latitude, longitude, "
+                        "altitude_m, reserve_id) VALUES (%s, %s, %s, %s, %s, %s)",
+                        (rec["name"], rec["description"] or "", rec["latitude"], rec["longitude"],
+                         rec["altitude_m"], rec["reserve_id"]),
+                    )
+                    point_id = cur.lastrowid
+                    existing[key] = {
+                        "id": point_id, "description": rec["description"],
+                        "altitude_m": rec["altitude_m"], "reserve_id": rec["reserve_id"],
+                    }
+                    added += 1
+                else:
+                    point_id = old["id"]
+                    unchanged = (
+                        float(old["altitude_m"]) == rec["altitude_m"]
+                        and old["reserve_id"] == rec["reserve_id"]
+                        and (old["description"] or "") == (rec["description"] or "")
+                    )
+                    if unchanged:
+                        skipped += 1
+                    else:
+                        cur.execute(
+                            "UPDATE point SET altitude_m = %s, reserve_id = %s, "
+                            "description = %s WHERE id = %s",
+                            (rec["altitude_m"], rec["reserve_id"], rec["description"] or "", point_id),
+                        )
+                        updated += 1
+                route_id = route_ids.get(rec["route"].casefold()) if rec["route"] else None
+                if route_id:
+                    cur.execute(
+                        "INSERT IGNORE INTO point_route (route_id, point_id) VALUES (%s, %s)",
+                        (route_id, point_id),
+                    )
+        return added, updated, skipped
+
+    @staticmethod
+    def reserves(records: list[dict]) -> tuple[int, int, int]:
+        added = updated = skipped = 0
+        with mysql_cursor() as cur:
+            cur.execute("SELECT id, name, description, region FROM reserve")
+            existing = {r["name"].casefold(): r for r in cur.fetchall()}
+            for rec in records:
+                key = rec["name"].casefold()
+                old = existing.get(key)
+                if old is None:
+                    cur.execute(
+                        "INSERT INTO reserve (name, description, region) VALUES (%s, %s, %s)",
+                        (rec["name"], rec["description"] or "", rec["region"] or ""),
+                    )
+                    existing[key] = {
+                        "id": cur.lastrowid, "description": rec["description"],
+                        "region": rec["region"],
+                    }
+                    added += 1
+                    continue
+                description = (
+                    rec["description"] if rec["description"] is not None else old["description"]
+                )
+                region = rec["region"] if rec["region"] is not None else old["region"]
+                if (old["description"] or "") == (description or "") and (
+                    old["region"] or ""
+                ) == (region or ""):
+                    skipped += 1
+                    continue
+                cur.execute(
+                    "UPDATE reserve SET description = %s, region = %s WHERE id = %s",
+                    (description or "", region or "", old["id"]),
+                )
+                updated += 1
+        return added, updated, skipped
