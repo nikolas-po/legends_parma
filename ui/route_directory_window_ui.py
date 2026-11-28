@@ -524,7 +524,7 @@ class Ui_MainWindow(object):
         self.lbl_type.setText(QCoreApplication.translate("MainWindow", u"<html><head/><body><p><span style=\" font-size:11px; color:#6B6560;\">\u0422\u0438\u043f:</span> <span style=\" font-size:12px; color:#2C2A26;\">\u2014</span></p></body></html>", None))
         self.lbl_length.setText(QCoreApplication.translate("MainWindow", u"<html><head/><body><p><span style=\" font-size:11px; color:#6B6560;\">\u041f\u0440\u043e\u0442\u044f\u0436\u0451\u043d\u043d\u043e\u0441\u0442\u044c:</span> <span style=\" font-size:12px; color:#2C2A26;\">\u2014</span></p></body></html>", None))
         self.btn_open.setText(QCoreApplication.translate("MainWindow", u"\u041e\u0442\u043a\u0440\u044b\u0442\u044c", None))
-        self.btn_edit.setText(QCoreApplication.translate("MainWindow", u"\u0420\u0435\u0434\u0430\u043a\u0442\u0438\u0440\u043e\u0432\u0430\u0442\u044c", None))
+        self.btn_edit.setText(QCoreApplication.translate("MainWindow", u"\u0418\u0437\u043c\u0435\u043d\u0438\u0442\u044c", None))
         self.btn_delete.setText(QCoreApplication.translate("MainWindow", u"\u0423\u0434\u0430\u043b\u0438\u0442\u044c", None))
         self.offlineDot.setText("")
         self.lbl_offline.setText(QCoreApplication.translate("MainWindow", u"\u041e\u0444\u043b\u0430\u0439\u043d \u2014 \u0434\u0430\u043d\u043d\u044b\u0435 \u0438\u0437 \u043a\u0435\u0448\u0430", None))

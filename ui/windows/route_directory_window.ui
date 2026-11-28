@@ -230,7 +230,7 @@ QTabBar::tab:selected { color: #2C2A26; font-weight: 600; border-bottom: 2px sol
             <item>
              <widget class="QPushButton" name="btn_edit">
               <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
-              <property name="text"><string>Редактировать</string></property>
+              <property name="text"><string>Изменить</string></property>
              </widget>
             </item>
             <item>

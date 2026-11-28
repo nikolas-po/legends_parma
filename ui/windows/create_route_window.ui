@@ -242,7 +242,7 @@ QTabBar::tab:selected { color: #2C2A26; font-weight: 600; border-bottom: 2px sol
              <layout class="QVBoxLayout" name="reserveLayout">
               <property name="spacing"><number>5</number></property>
               <item><widget class="QLabel" name="lbl_reserve"><property name="text"><string>Заповедник *</string></property></widget></item>
-              <item><widget class="QLineEdit" name="input_reserve"/></item>
+              <item><widget class="QComboBox" name="input_reserve"/></item>
              </layout>
             </item>
             <item>
@@ -311,7 +311,7 @@ QTabBar::tab:selected { color: #2C2A26; font-weight: 600; border-bottom: 2px sol
                   <layout class="QVBoxLayout" name="regionLayout">
                    <property name="spacing"><number>5</number></property>
                    <item><widget class="QLabel" name="lbl_region"><property name="text"><string>Регион *</string></property></widget></item>
-                   <item><widget class="QLineEdit" name="input_region"/></item>
+                   <item><widget class="QComboBox" name="input_region"/></item>
                   </layout>
                  </item>
                 </layout>

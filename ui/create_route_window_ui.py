@@ -286,7 +286,7 @@ class Ui_MainWindow(object):
 
         self.reserveLayout.addWidget(self.lbl_reserve)
 
-        self.input_reserve = QLineEdit(self.leftFormCard)
+        self.input_reserve = QComboBox(self.leftFormCard)
         self.input_reserve.setObjectName(u"input_reserve")
 
         self.reserveLayout.addWidget(self.input_reserve)
@@ -389,7 +389,7 @@ class Ui_MainWindow(object):
 
         self.regionLayout.addWidget(self.lbl_region)
 
-        self.input_region = QLineEdit(self.rightFormCard)
+        self.input_region = QComboBox(self.rightFormCard)
         self.input_region.setObjectName(u"input_region")
 
         self.regionLayout.addWidget(self.input_region)
