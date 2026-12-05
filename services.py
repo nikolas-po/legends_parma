@@ -15,6 +15,7 @@ from typing import Any, Optional
 
 import bcrypt
 
+from config import REGIONS
 from connection import (
     AuditRepo,
     DatabaseError,
@@ -201,10 +202,8 @@ def validate_route(data: dict) -> dict[str, str]:
         errors["name"] = "Название не длиннее 150 символов"
     if data.get("route_type") not in ROUTE_TYPES:
         errors["route_type"] = "Выберите тип маршрута"
-    if not _clean(data.get("region")):
-        errors["region"] = "Регион обязателен"
-    elif len(data["region"].strip()) > 100:
-        errors["region"] = "Регион не длиннее 100 символов"
+    if (data.get("region") or "").strip() not in REGIONS:
+        errors["region"] = f"Допустимый регион: {', '.join(REGIONS)}"
     if not data.get("distance_km") or data["distance_km"] <= 0:
         errors["distance_km"] = "Протяжённость должна быть больше 0"
     elif data["distance_km"] > 999999.99:
@@ -721,6 +720,17 @@ class _RowChecker:
         return number
 
 
+def _canonical_region(checker: "_RowChecker", row: dict, required: bool) -> Optional[str]:
+    value = checker.text(row, "region", required, 100)
+    if value is None:
+        return None
+    for region in REGIONS:
+        if region.casefold() == value.casefold():
+            return region
+    checker.error("region", f"допустимый регион: {', '.join(REGIONS)}")
+    return None
+
+
 def _check_routes(rows: list[dict], errors: list) -> tuple[list[dict], int]:
     checker = _RowChecker(errors)
     types = {t.casefold(): t for t in ROUTE_TYPES}
@@ -729,7 +739,7 @@ def _check_routes(rows: list[dict], errors: list) -> tuple[list[dict], int]:
         checker.line = index
         before = len(errors)
         name = checker.text(row, "name", True, 150)
-        region = checker.text(row, "region", True, 100)
+        region = _canonical_region(checker, row, True)
         description = checker.text(row, "description", False, 65000)
         raw_type = row.get("route_type")
         route_type = types.get(str(raw_type).casefold()) if raw_type is not None else None
@@ -796,7 +806,7 @@ def _check_reserves(rows: list[dict], errors: list) -> tuple[list[dict], int]:
         checker.line = index
         before = len(errors)
         name = checker.text(row, "name", True, 150)
-        region = checker.text(row, "region", True, 100)
+        region = _canonical_region(checker, row, True)
         description = checker.text(row, "description", False, 65000)
         if len(errors) > before:
             continue
