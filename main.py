@@ -2,28 +2,44 @@
 from __future__ import annotations
 
 import functools
-import html
 import logging
+import math
 import re
 import sys
+import traceback
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
-from PySide6.QtCore import QDate, QEvent, QLibraryInfo, QObject, Qt, QTranslator
+from PySide6.QtCore import (
+    QDate,
+    QEvent,
+    QLibraryInfo,
+    QLocale,
+    QObject,
+    QPointF,
+    QRectF,
+    Qt,
+    QtMsgType,
+    QTimer,
+    QTranslator,
+    Property,
+    qInstallMessageHandler,
+)
+from PySide6.QtGui import QColor, QIcon, QMouseEvent, QPainter, QPalette, QPen, QPixmap, QWheelEvent
 from PySide6.QtWidgets import (
     QApplication,
-    QComboBox,
     QFileDialog,
     QLineEdit,
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
-    QSizePolicy,
+    QWidget,
 )
 
 import api
 import services
-from config import BASE_DIR, SOFT_DELETE_DAYS, now
+from config import BASE_DIR, REGIONS, SOFT_DELETE_DAYS
 from connection import (
     AuditRepo,
     DatabaseError,
@@ -34,6 +50,7 @@ from connection import (
     UserRepo,
     check_mysql_connection,
     init_sqlite,
+    start_background_pool,
 )
 from services import (
     DATASETS,
@@ -67,6 +84,7 @@ from ui_common import (
     BaseWindow,
     ListWindow,
     SearchDelay,
+    ThemedWindow,
     choose,
     confirm,
     error_text,
@@ -79,9 +97,8 @@ from ui_common import (
     info,
     mark_invalid,
     network,
-    pair_html,
-    render_route_map,
     run_async,
+    save_file,
     selected_id,
     set_banner,
     setup_table,
@@ -98,11 +115,246 @@ CENTER = Qt.AlignmentFlag.AlignHCenter
 GREY = "#A39E94"
 
 
-class LoginWindow(QMainWindow):
+TILE_SIZE = 256
+MIN_ZOOM = 3
+MAX_ZOOM = 17
+SINGLE_POINT_ZOOM = 13
+DEFAULT_CENTER = (64.0, 54.0)
+DEFAULT_ZOOM = 5
+MARKER_RADIUS = 11
+TILE_MEMORY_LIMIT = 400
+FIT_MARGIN = 80
+ATTRIBUTION = "© участники OpenStreetMap"
+OFFLINE_NOTE = "Нет соединения: показана схема по координатам точек"
+
+
+def world_xy(lat: float, lon: float, zoom: int) -> tuple[float, float]:
+    size = TILE_SIZE * 2 ** zoom
+    sin_lat = math.sin(math.radians(max(-85.0511, min(85.0511, lat))))
+    x = (lon + 180.0) / 360.0 * size
+    y = (0.5 - math.log((1 + sin_lat) / (1 - sin_lat)) / (4 * math.pi)) * size
+    return x, y
+
+
+def lat_lon(x: float, y: float, zoom: int) -> tuple[float, float]:
+    size = TILE_SIZE * 2 ** zoom
+    lon = x / size * 360.0 - 180.0
+    lat = math.degrees(math.atan(math.sinh(math.pi - 2 * math.pi * y / size)))
+    return lat, lon
+
+
+def _color_property(name: str, role: QPalette.ColorRole) -> Property:
+    """Цвет, задаваемый из QSS (qproperty-<name>); без QSS берётся из палитры."""
+
+    def getter(self: "MapView") -> QColor:
+        return self._colors.get(name) or QColor(self.palette().color(role))
+
+    def setter(self: "MapView", value: QColor) -> None:
+        self._colors[name] = QColor(value)
+        self.update()
+
+    return Property(QColor, getter, setter)
+
+
+class MapView(QWidget):
+    """Карта маршрута: плитки OpenStreetMap, точки и линия маршрута. Цвета задаются в QSS окна (qproperty-*)."""
+
+    mapBackground = _color_property("mapBackground", QPalette.ColorRole.Base)
+    trackColor = _color_property("trackColor", QPalette.ColorRole.Highlight)
+    markerColor = _color_property("markerColor", QPalette.ColorRole.Highlight)
+    markerTextColor = _color_property("markerTextColor", QPalette.ColorRole.HighlightedText)
+    markerBorderColor = _color_property("markerBorderColor", QPalette.ColorRole.Base)
+    poiColor = _color_property("poiColor", QPalette.ColorRole.Mid)
+    noteColor = _color_property("noteColor", QPalette.ColorRole.Text)
+    noteBackground = _color_property("noteBackground", QPalette.ColorRole.Base)
+
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self._colors: dict[str, QColor] = {}
+        self._points: list[dict] = []
+        self._nearby: list[dict] = []
+        self._zoom = DEFAULT_ZOOM
+        self._center = DEFAULT_CENTER
+        self._tiles: dict[tuple, QPixmap] = {}
+        self._loading: set[tuple] = set()
+        self._failed: set[tuple] = set()
+        self._fit_pending = True
+        self._drag: Optional[tuple[QPointF, tuple[float, float]]] = None
+        self.setMouseTracking(True)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.setMinimumSize(240, 180)
+
+    def set_points(self, points: list[dict]) -> None:
+        signature = [(p["latitude"], p["longitude"]) for p in points]
+        if signature != [(p["latitude"], p["longitude"]) for p in self._points]:
+            self._fit_pending = True
+        self._points = points
+        self._failed.clear()
+        self.update()
+
+    def set_nearby(self, nearby: list[dict]) -> None:
+        self._nearby = nearby
+        self.update()
+
+    def _fit(self) -> None:
+        coords = [(float(p["latitude"]), float(p["longitude"])) for p in self._points]
+        if not coords:
+            self._center, self._zoom = DEFAULT_CENTER, DEFAULT_ZOOM
+            return
+        lats, lons = [c[0] for c in coords], [c[1] for c in coords]
+        south, north, west, east = min(lats), max(lats), min(lons), max(lons)
+        self._center = ((south + north) / 2, (west + east) / 2)
+        if south == north and west == east:
+            self._zoom = SINGLE_POINT_ZOOM
+            return
+        width, height = max(self.width() - FIT_MARGIN, 1), max(self.height() - FIT_MARGIN, 1)
+        for zoom in range(MAX_ZOOM, MIN_ZOOM - 1, -1):
+            x0, y0 = world_xy(north, west, zoom)
+            x1, y1 = world_xy(south, east, zoom)
+            if x1 - x0 <= width and y1 - y0 <= height:
+                self._zoom = zoom
+                return
+        self._zoom = MIN_ZOOM
+
+    def _origin(self) -> tuple[float, float]:
+        cx, cy = world_xy(self._center[0], self._center[1], self._zoom)
+        return cx - self.width() / 2, cy - self.height() / 2
+
+    def _request_tile(self, key: tuple) -> None:
+        if key in self._loading or key in self._failed:
+            return
+        self._loading.add(key)
+        run_async(api.fetch_tile, functools.partial(self._tile_done, key), *key)
+
+    def _tile_done(self, key: tuple, data: Optional[bytes], error: Optional[Exception]) -> None:
+        self._loading.discard(key)
+        pixmap = QPixmap()
+        if data and pixmap.loadFromData(data):
+            if len(self._tiles) > TILE_MEMORY_LIMIT:
+                self._tiles.clear()
+            self._tiles[key] = pixmap
+            self.update()
+        else:
+            self._failed.add(key)
+            self.update()
+
+    def _screen(self, lat: float, lon: float, origin: tuple[float, float]) -> QPointF:
+        x, y = world_xy(lat, lon, self._zoom)
+        return QPointF(x - origin[0], y - origin[1])
+
+    def paintEvent(self, event) -> None:
+        if self._fit_pending and self.width() > 1:
+            self._fit_pending = False
+            self._fit()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.fillRect(self.rect(), self.mapBackground)
+        left, top = self._origin()
+        zoom, count = self._zoom, 2 ** self._zoom
+        first_x, last_x = math.floor(left / TILE_SIZE), math.floor((left + self.width()) / TILE_SIZE)
+        first_y, last_y = max(math.floor(top / TILE_SIZE), 0), min(math.floor((top + self.height()) / TILE_SIZE), count - 1)
+        missing = []
+        for tile_y in range(first_y, last_y + 1):
+            for tile_x in range(first_x, last_x + 1):
+                key = (zoom, tile_x % count, tile_y)
+                pixmap = self._tiles.get(key)
+                if pixmap is not None:
+                    painter.drawPixmap(round(tile_x * TILE_SIZE - left), round(tile_y * TILE_SIZE - top), pixmap)
+                else:
+                    centre = (tile_x + 0.5) * TILE_SIZE - left - self.width() / 2, (tile_y + 0.5) * TILE_SIZE - top - self.height() / 2
+                    missing.append((centre[0] ** 2 + centre[1] ** 2, key))
+        for _distance, key in sorted(missing):
+            self._request_tile(key)
+        origin = (left, top)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(self.poiColor)
+        for item in self._nearby:
+            position = self._screen(float(item["lat"]), float(item["lon"]), origin)
+            painter.drawEllipse(position, 3.0, 3.0)
+        positions = [self._screen(float(p["latitude"]), float(p["longitude"]), origin) for p in self._points]
+        painter.setPen(QPen(self.trackColor, 3))
+        for start, end in zip(positions, positions[1:]):
+            painter.drawLine(start, end)
+        for number, position in enumerate(positions, 1):
+            painter.setPen(QPen(self.markerBorderColor, 2))
+            painter.setBrush(self.markerColor)
+            painter.drawEllipse(position, MARKER_RADIUS, MARKER_RADIUS)
+            painter.setPen(self.markerTextColor)
+            painter.drawText(
+                QRectF(position.x() - MARKER_RADIUS, position.y() - MARKER_RADIUS,
+                       2 * MARKER_RADIUS, 2 * MARKER_RADIUS),
+                Qt.AlignmentFlag.AlignCenter, str(number),
+            )
+        self._draw_note(painter)
+        painter.end()
+
+    def _draw_note(self, painter: QPainter) -> None:
+        text = ATTRIBUTION if len(self._failed) < 3 or self._tiles else OFFLINE_NOTE
+        metrics = painter.fontMetrics()
+        width, height = metrics.horizontalAdvance(text) + 12, metrics.height() + 4
+        box = QRectF(self.width() - width - 6, self.height() - height - 6, width, height)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(self.noteBackground)
+        painter.setOpacity(0.85)
+        painter.drawRect(box)
+        painter.setOpacity(1.0)
+        painter.setPen(self.noteColor)
+        painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+
+    def _zoom_at(self, position: QPointF, delta: int) -> None:
+        new_zoom = max(MIN_ZOOM, min(MAX_ZOOM, self._zoom + delta))
+        if new_zoom == self._zoom:
+            return
+        left, top = self._origin()
+        lat, lon = lat_lon(left + position.x(), top + position.y(), self._zoom)
+        self._zoom = new_zoom
+        x, y = world_xy(lat, lon, new_zoom)
+        self._center = lat_lon(x - position.x() + self.width() / 2, y - position.y() + self.height() / 2, new_zoom)
+        self._failed.clear()
+        self.update()
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        delta = event.angleDelta().y()
+        if delta:
+            self._zoom_at(event.position(), 1 if delta > 0 else -1)
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        self._zoom_at(event.position(), 1)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag = (event.position(), world_xy(self._center[0], self._center[1], self._zoom))
+            self._failed.clear()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._drag is not None:
+            start, (cx, cy) = self._drag
+            shift = event.position() - start
+            self._center = lat_lon(cx - shift.x(), cy - shift.y(), self._zoom)
+            self.update()
+            return
+        self.setToolTip(self._marker_at(event.position()))
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        self._drag = None
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+
+    def _marker_at(self, position: QPointF) -> str:
+        origin = self._origin()
+        for number, point in enumerate(self._points, 1):
+            marker = self._screen(float(point["latitude"]), float(point["longitude"]), origin)
+            if (marker - position).manhattanLength() <= MARKER_RADIUS * 1.5:
+                return f"{number}. {point['name']}"
+        return ""
+
+
+class LoginWindow(ThemedWindow):
     def __init__(self) -> None:
         super().__init__()
         self.ui = Ui_LoginWindow()
         self.ui.setupUi(self)
+        self.init_theme()
         self.setWindowTitle("Легенды Пармы — вход")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         ui = self.ui
@@ -114,8 +366,17 @@ class LoginWindow(QMainWindow):
         ui.login_btn.clicked.connect(self.do_login)
         ui.login_in.returnPressed.connect(ui.passw_in.setFocus)
         ui.passw_in.returnPressed.connect(self.do_login)
+        ui.login_in.textChanged.connect(self.clear_error)
+        ui.passw_in.textChanged.connect(self.clear_error)
         ui.guest_btn.clicked.connect(self.do_guest)
         ui.reg_btn.clicked.connect(self.open_register)
+
+    def clear_error(self, *_args: Any) -> None:
+        self.ui.lbl_error.hide()
+
+    def show_error(self, text: str) -> None:
+        self.ui.lbl_error.setText(text)
+        self.ui.lbl_error.show()
 
     def set_busy(self, busy: bool) -> None:
         for widget in (self.ui.login_btn, self.ui.guest_btn, self.ui.reg_btn):
@@ -128,8 +389,9 @@ class LoginWindow(QMainWindow):
         mark_invalid(ui.login_in, not login, "Введите логин")
         mark_invalid(ui.passw_in, not password, "Введите пароль")
         if not login or not password:
-            warn(self, "Введите логин и пароль")
+            self.show_error("Введите логин и пароль")
             return
+        self.ui.lbl_error.hide()
         self.set_busy(True)
         run_async(services.authenticate, self._login_done, login, password)
 
@@ -138,11 +400,13 @@ class LoginWindow(QMainWindow):
         ui = self.ui
         if error is not None:
             if isinstance(error, DatabaseError):
-                fail(self, str(error))
-            else:
-                mark_invalid(ui.passw_in, True)
-                ui.passw_in.clear()
-                warn(self, error_text(error), "Вход не выполнен")
+                if confirm(self, f"{error}.\nДанные не изменены.", "Нет подключения к базе данных",
+                           yes="Повторить", no="Отмена"):
+                    self.do_login()
+                return
+            mark_invalid(ui.passw_in, True)
+            ui.passw_in.clear()
+            self.show_error(error_text(error))
             return
         mark_invalid(ui.login_in, False)
         mark_invalid(ui.passw_in, False)
@@ -159,12 +423,13 @@ class LoginWindow(QMainWindow):
         self.hide()
 
 
-class RegisterWindow(QMainWindow):
+class RegisterWindow(ThemedWindow):
     def __init__(self, login_window: LoginWindow) -> None:
         super().__init__()
         self._login_window = login_window
         self.ui = Ui_RegWindow()
         self.ui.setupUi(self)
+        self.init_theme()
         self.setWindowTitle("Легенды Пармы — регистрация")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         ui = self.ui
@@ -185,9 +450,13 @@ class RegisterWindow(QMainWindow):
                 login, ui.name_in.text(), ui.passw_in.text(), ui.passw_in_2.text()
             )
         except services.ValidationError as exc:
-            show_validation(self, exc.errors, fields)
+            for key, widget in fields.items():
+                mark_invalid(widget, key in exc.errors, exc.errors.get(key, ""))
+            ui.lbl_error.setText("\n".join(exc.errors.values()))
+            ui.lbl_error.show()
             return
         show_validation_reset(fields)
+        ui.lbl_error.hide()
         info(self, "Регистрация выполнена. Теперь можно войти.")
         self._login_window.ui.login_in.setText(login)
         self._login_window.ui.passw_in.clear()
@@ -211,6 +480,7 @@ def open_main_window(source: QMainWindow) -> None:
 
 class RouteDirectoryWindow(ListWindow):
     TAB_INDEX = 0
+    WATCH_TABLES = ("route", "review")
 
     def __init__(self) -> None:
         super().__init__(Ui_Routes)
@@ -325,11 +595,9 @@ class RouteDirectoryWindow(ListWindow):
         ui = self.ui
         route = self.current_route()
         session = get_session()
-        ui.lbl_name.setText(pair_html("Название:", route["name"] if route else "—"))
-        ui.lbl_type.setText(pair_html("Тип:", route["route_type"] if route else "—"))
-        ui.lbl_length.setText(
-            pair_html("Протяжённость:", f"{fmt_num(route['distance_km'])} км" if route else "—")
-        )
+        ui.lbl_name.setText(f"Название: {route['name'] if route else '—'}")
+        ui.lbl_type.setText(f"Тип: {route['route_type'] if route else '—'}")
+        ui.lbl_length.setText(f"Протяжённость: {fmt_num(route['distance_km']) + ' км' if route else '—'}")
         ui.btn_open.setEnabled(route is not None)
         deleted = bool(route and route["is_deleted"])
         can_edit = bool(route and session and session.can_edit_route(route["user_account_id"]))
@@ -362,6 +630,7 @@ class RouteDirectoryWindow(ListWindow):
         session = get_session()
         if route["is_deleted"]:
             services.restore_route(session, route)
+            info(self, "Маршрут восстановлен")
         else:
             if not confirm(
                 self,
@@ -371,6 +640,7 @@ class RouteDirectoryWindow(ListWindow):
             ):
                 return
             services.delete_route(session, route)
+            info(self, "Маршрут перемещён в корзину")
         self.reload()
 
 
@@ -382,25 +652,44 @@ def fetch_route_card(route_id: int) -> dict:
     }
 
 
+def fetch_photo_files(lat: float, lon: float, query: str) -> dict:
+    """Список фото Wikimedia Commons вместе с загруженными изображениями."""
+    result = api.fetch_wikimedia_photos(lat, lon, query)
+    loaded = []
+    for photo in result.get("photos", []):
+        data = api.fetch_image(photo["thumb"]) if photo.get("thumb") else None
+        if data:
+            loaded.append((photo, data))
+    return {"photos": loaded, "source": result.get("source"), "error": result.get("error")}
+
+
 class RouteCardWindow(BaseWindow):
+    WATCH_TABLES = ("route", "point", "point_route", "review", "user_account", "reserve")
+
     def __init__(self, route_id: int) -> None:
         super().__init__(Ui_RouteCard, nested=True)
         self.route_id = route_id
         self._route: Optional[dict] = None
         self._points: list[dict] = []
-        self._nearby: list[dict] = []
+        self._wiki_text = ""
+        self._wiki_title = ""
+        self._external_loaded = False
         ui = self.ui
-        for label in (ui.lbl_p1_coords, ui.lbl_p2_name, ui.lbl_p2_coords, ui.lbl_review_author):
-            label.hide()
-        for label in (ui.lbl_p1_name, ui.lbl_review_text, ui.lbl_route_desc):
-            label.setTextFormat(Qt.TextFormat.RichText)
-            label.setWordWrap(True)
-        ui.lbl_map_placeholder.setText("")
-        ui.lbl_map_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        ui.lbl_map_placeholder.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
-        ui.lbl_map_placeholder.setMinimumSize(240, 180)
-        ui.lbl_map_placeholder.installEventFilter(self)
+        ui.lbl_p1_coords.hide()
+        ui.lbl_p2_name.hide()
+        ui.lbl_p2_coords.hide()
+        ui.lbl_review_author.hide()
         ui.point2Frame.hide()
+        ui.list_photos.hide()
+        ui.list_photos.itemDoubleClicked.connect(self.view_photo)
+        placeholder = ui.map_view
+        ui.map_view = MapView()
+        ui.map_view.setObjectName("map_view")
+        placeholder.parentWidget().layout().replaceWidget(placeholder, ui.map_view)
+        placeholder.deleteLater()
+        zone = ui.mapFrame.parentWidget().layout()
+        zone.setStretch(0, 3)
+        zone.setStretch(1, 5)
         ui.lbl_temp.setText("—")
         ui.lbl_weather_desc.setText("Загрузка…")
         ui.lbl_weather_cache.setText("")
@@ -427,14 +716,17 @@ class RouteCardWindow(BaseWindow):
         deleted = bool(route and route["is_deleted"])
         can_edit = bool(route and session and session.can_edit_route(route["user_account_id"]))
         ui.btn_edit.setVisible(can_edit and not deleted)
-        ui.btn_delete.setVisible(can_edit and not deleted or bool(deleted and session and session.is_admin))
+        ui.btn_delete.setVisible((can_edit and not deleted) or bool(deleted and session and session.is_admin))
         ui.btn_delete.setText("Восстановить" if deleted else "Удалить")
         for button in (ui.btn_export, ui.btn_schedule, ui.btn_leave_review):
             button.setVisible(logged_in and not deleted)
 
     def loaded(self, data: Optional[dict], error: Optional[Exception]) -> None:
-        if error is not None or not data or data["route"] is None:
-            fail(self, error_text(error) if error else "Маршрут не найден")
+        if error is not None:
+            fail(self, error_text(error))
+            return
+        if not data or data["route"] is None:
+            warn(self, "Маршрут не найден или был удалён", "Маршрут недоступен")
             self.close()
             return
         route, points, reviews = data["route"], data["points"], data["reviews"]
@@ -446,68 +738,100 @@ class RouteCardWindow(BaseWindow):
             f"{route['route_type']} · {fmt_num(route['distance_km'])} км · "
             f"{fmt_num(route['duration_h'])} ч · {route['region']}"
         )
-        self.show_description(route.get("description") or "", "")
+        self.show_description()
         self.show_points(points)
         self.show_reviews(reviews)
         self.apply_rights(route)
-        self.draw_map()
-        if points:
-            first = points[0]
-            lat, lon = float(first["latitude"]), float(first["longitude"])
-            run_async(api.fetch_weather, self.weather_done, lat, lon)
-            run_async(api.fetch_overpass_poi, self.poi_done, lat, lon)
-            wiki_titles = [route["name"], first["reserve_name"]]
-            run_async(self.fetch_wiki, self.wiki_done, wiki_titles)
-        else:
+        ui.map_view.set_points(points)
+        if not points:
             ui.lbl_weather_desc.setText("Нет точек для запроса погоды")
             ui.btn_update_weather.setEnabled(False)
+        elif not self._external_loaded:
+            self._external_loaded = True
+            self.load_external(points)
+
+    def load_external(self, points: list[dict]) -> None:
+        first = points[0]
+        lat, lon = float(first["latitude"]), float(first["longitude"])
+        run_async(api.fetch_weather, self.weather_done, lat, lon)
+        run_async(api.fetch_overpass_poi, self.poi_done, lat, lon)
+        run_async(self.fetch_wiki, self.wiki_done,
+                  [first["name"], self._route["name"], first["reserve_name"]], lat, lon)
+        run_async(fetch_photo_files, self.photos_done, lat, lon, first["reserve_name"])
 
     @staticmethod
-    def fetch_wiki(titles: list[str]) -> dict:
+    def fetch_wiki(names: list[str], lat: float, lon: float) -> dict:
         result: dict = {"extract": ""}
-        for title in titles:
-            result = api.fetch_wikimedia_summary(title)
-            if result.get("extract") or result.get("source") == "offline":
-                break
+        for name in names:
+            for query in api.search_variants(name):
+                result = api.fetch_wikimedia_summary(query, lat, lon)
+                if result.get("extract") or result.get("source") == "offline":
+                    return result
         return result
 
-    def show_description(self, own: str, wiki: str) -> None:
-        text = html.escape(own).replace("\n", "<br>") if own else ""
-        if wiki:
-            note = f'<span style="color:{GREY}">Википедия: </span>{html.escape(wiki)}'
-            text = f"{text}<br><br>{note}" if text else note
-        self.ui.lbl_route_desc.setText(text or "Описание отсутствует")
+    def show_description(self) -> None:
+        blocks = []
+        own = (self._route.get("description") or "") if self._route else ""
+        if own:
+            blocks.append(own)
+        if self._wiki_text:
+            title = f" — {self._wiki_title}" if self._wiki_title else ""
+            blocks.append(f"Wikimedia{title}\n{self._wiki_text}")
+        self.ui.lbl_route_desc.setPlainText("\n\n".join(blocks) or "Описание отсутствует")
+
+    def show_photos(self, photos: list[tuple[dict, bytes]]) -> None:
+        lst = self.ui.list_photos
+        lst.clear()
+        for photo, data in photos:
+            pixmap = QPixmap()
+            if not pixmap.loadFromData(data):
+                continue
+            credit = ", ".join(x for x in (photo["author"], photo["license"]) if x)
+            item = QListWidgetItem(QIcon(pixmap), f"{photo['title'][:40]}\n{credit[:50]}")
+            item.setData(Qt.ItemDataRole.UserRole, photo)
+            item.setData(Qt.ItemDataRole.UserRole + 1, pixmap)
+            item.setToolTip("Двойной щелчок показывает фото крупнее")
+            lst.addItem(item)
+        lst.setVisible(lst.count() > 0)
+
+    def view_photo(self, item: QListWidgetItem) -> None:
+        photo = item.data(Qt.ItemDataRole.UserRole)
+        lines = [photo["title"]]
+        if photo.get("author"):
+            lines.append(f"Автор: {photo['author']}")
+        if photo.get("license"):
+            lines.append(f"Лицензия: {photo['license']}")
+        lines.append("Источник: Wikimedia Commons")
+        box = QMessageBox(self)
+        box.setWindowTitle("Фото")
+        box.setIconPixmap(item.data(Qt.ItemDataRole.UserRole + 1))
+        box.setText("\n".join(lines))
+        box.addButton("Закрыть", QMessageBox.ButtonRole.AcceptRole)
+        box.exec()
 
     def show_points(self, points: list[dict]) -> None:
         if not points:
-            self.ui.lbl_p1_name.setText("У маршрута пока нет точек")
+            self.ui.lbl_p1_name.setPlainText("У маршрута пока нет точек")
             return
-        blocks = []
-        for index, p in enumerate(points, 1):
-            blocks.append(
-                f'<p style="margin:0 0 6px 0"><b>{index}. {html.escape(p["name"])}</b><br>'
-                f'<span style="color:#6B6560">{float(p["latitude"]):.4f}, {float(p["longitude"]):.4f}'
-                f' · {float(p["altitude_m"]):g} м · {html.escape(p["reserve_name"])}</span></p>'
-            )
-        self.ui.lbl_p1_name.setText("".join(blocks))
+        self.ui.lbl_p1_name.setPlainText("\n\n".join(
+            f"{index}. {p['name']}\n{float(p['latitude']):.4f}, {float(p['longitude']):.4f}"
+            f" · {float(p['altitude_m']):g} м · {p['reserve_name']}"
+            for index, p in enumerate(points, 1)
+        ))
 
     def show_reviews(self, reviews: list[dict]) -> None:
         ui = self.ui
         if not reviews:
             ui.lbl_stars.setText("Оценок пока нет")
-            ui.lbl_review_text.setText("Отзывов пока нет")
+            ui.lbl_review_text.setPlainText("Отзывов пока нет")
             return
         average = sum(r["rating"] for r in reviews) / len(reviews)
         ui.lbl_stars.setText(f"{stars(average)} {fmt_num(average)} ({len(reviews)})")
-        blocks = []
-        for r in reviews[:3]:
-            blocks.append(
-                f'<p style="margin:0 0 6px 0"><b>{html.escape(r["author_name"])}</b> · '
-                f'{fmt_date(r["review_date"])} · {stars(r["rating"])}<br>{html.escape(r["review_text"])}</p>'
-            )
-        if len(reviews) > 3:
-            blocks.append(f'<span style="color:{GREY}">Ещё отзывов: {len(reviews) - 3}</span>')
-        ui.lbl_review_text.setText("".join(blocks))
+        ui.lbl_review_text.setPlainText("\n\n".join(
+            f"{r['author_name']} (@{r['author_login']}) · {fmt_date(r['review_date'])} · {stars(r['rating'])}\n"
+            f"{r['review_text']}"
+            for r in reviews
+        ))
 
     def weather_done(self, result: Optional[dict], error: Optional[Exception]) -> None:
         ui = self.ui
@@ -535,31 +859,21 @@ class RouteCardWindow(BaseWindow):
                 note += " (данные устарели)"
             ui.lbl_weather_cache.setText(note)
         else:
-            ui.lbl_weather_cache.setText(f"OpenWeather · обновлено {now():%H:%M}")
+            ui.lbl_weather_cache.setText(f"OpenWeather · обновлено {datetime.now():%H:%M}")
 
     def poi_done(self, result: Optional[dict], error: Optional[Exception]) -> None:
         if result:
-            self._nearby = result.get("elements", [])
-            self.draw_map()
+            self.ui.map_view.set_nearby(result.get("elements", []))
 
     def wiki_done(self, result: Optional[dict], error: Optional[Exception]) -> None:
-        if result and self._route and result.get("extract"):
-            self.show_description(self._route.get("description") or "", result["extract"])
+        if result and result.get("extract"):
+            self._wiki_text = result["extract"]
+            self._wiki_title = result.get("page_title", "")
+            self.show_description()
 
-    def draw_map(self) -> None:
-        label = self.ui.lbl_map_placeholder
-        note = "Схема маршрута по координатам точек"
-        if self._nearby:
-            note += f" · объектов OSM рядом: {len(self._nearby)}"
-        elif not api.is_online():
-            note += " · офлайн"
-        label.setPixmap(render_route_map(label.size(), self._points, self._nearby, note))
-
-    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
-        if obj is self.ui.lbl_map_placeholder and event.type() == QEvent.Type.Resize:
-            if self._route is not None:
-                self.draw_map()
-        return super().eventFilter(obj, event)
+    def photos_done(self, result: Optional[dict], error: Optional[Exception]) -> None:
+        if result and result.get("photos"):
+            self.show_photos(result["photos"])
 
     @guarded
     def update_weather(self) -> None:
@@ -583,6 +897,7 @@ class RouteCardWindow(BaseWindow):
         session = get_session()
         if route["is_deleted"]:
             services.restore_route(session, route)
+            info(self, "Маршрут восстановлен")
             self.reload()
             return
         if confirm(
@@ -592,11 +907,25 @@ class RouteCardWindow(BaseWindow):
             "Удаление маршрута",
         ):
             services.delete_route(session, route)
+            info(self, "Маршрут перемещён в корзину")
             self.close()
 
     @guarded
     def export_gpx(self) -> None:
-        self.open_child(GpxExportWindow(route_id=self.route_id, embedded=True))
+        if not self._route:
+            return
+        if not self._points:
+            warn(self, "У маршрута нет точек: экспорт в GPX невозможен", "Экспорт GPX")
+            return
+        session, route, points = get_session(), self._route, self._points
+
+        def write(path: str) -> None:
+            services.export_gpx(session, route, points, with_extension(path, ".gpx"), True, True)
+
+        path = save_file(self, "Сохранить маршрут в GPX", f"{safe_file_name(route['name'])}.gpx",
+                         "GPX (*.gpx)", write)
+        if path:
+            info(self, f"Файл сохранён:\n{with_extension(path, '.gpx')}")
 
     @guarded
     def schedule_tour(self) -> None:
@@ -627,11 +956,7 @@ class CreateRouteWindow(BaseWindow):
         ui.combo_type.addItem("Выберите тип", None)
         for route_type in ROUTE_TYPES:
             ui.combo_type.addItem(route_type, route_type)
-        ui.input_region.setEditable(True)
-        ui.input_region.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        ui.input_region.addItems(RouteRepo.region_choices())
-        ui.input_region.setCurrentIndex(-1)
-        ui.input_region.lineEdit().setPlaceholderText("Выберите или введите регион")
+        ui.input_region.addItems(REGIONS)
         ui.input_reserve.addItem("Выберите заповедник", None)
         for reserve in ReserveRepo.list_all():
             ui.input_reserve.addItem(reserve["name"], reserve["id"])
@@ -674,7 +999,7 @@ class CreateRouteWindow(BaseWindow):
         ui = self.ui
         ui.input_route_name.setText(route["name"])
         ui.combo_type.setCurrentIndex(max(ui.combo_type.findData(route["route_type"]), 0))
-        ui.input_region.setCurrentText(route["region"])
+        ui.input_region.setCurrentIndex(max(ui.input_region.findText(route["region"]), 0))
         ui.input_length.setValue(float(route["distance_km"]))
         ui.input_time.setValue(float(route["duration_h"]))
         ui.input_desc.setPlainText(route["description"] or "")
@@ -750,6 +1075,7 @@ class CreateRouteWindow(BaseWindow):
         show_validation_reset(fields)
         services.save_route(get_session(), self.route_id, data, self._new_points)
         self._dirty = False
+        info(self, "Маршрут сохранён")
         self.close()
 
     def request_close(self) -> None:
@@ -794,6 +1120,7 @@ class AddReviewWindow(BaseWindow):
 
 class TourListWindow(ListWindow):
     TAB_INDEX = 1
+    WATCH_TABLES = ("tour", "route_tour", "tour_status", "user_account")
 
     def __init__(self) -> None:
         super().__init__(Ui_Tours)
@@ -941,12 +1268,16 @@ class CreateTourWindow(BaseWindow):
             show_validation(self, errors, fields)
             return
         show_validation_reset(fields)
+        was_new = self.tour_id is None
         services.save_tour(get_session(), self.tour_id, ui.inputName.text(), start, end,
                            status_id, route_ids)
+        info(self, "Тур запланирован" if was_new else "Тур сохранён")
         self.close()
 
 
 class TourCardWindow(BaseWindow):
+    WATCH_TABLES = ("tour", "route_tour", "route", "tour_status", "user_account")
+
     def __init__(self, tour_id: int) -> None:
         super().__init__(Ui_TourCard, nested=True)
         self.tour_id = tour_id
@@ -979,8 +1310,11 @@ class TourCardWindow(BaseWindow):
         self.reload()
 
     def loaded(self, data: Optional[dict], error: Optional[Exception]) -> None:
-        if error is not None or not data or data["tour"] is None:
-            fail(self, error_text(error) if error else "Тур не найден")
+        if error is not None:
+            fail(self, error_text(error))
+            return
+        if not data or data["tour"] is None:
+            warn(self, "Тур не найден или был удалён", "Тур недоступен")
             self.close()
             return
         ui = self.ui
@@ -1029,6 +1363,7 @@ class TourCardWindow(BaseWindow):
             return
         status_id = next(s["id"] for s in self._statuses if s["name"] == picked)
         services.change_tour_status(get_session(), self._tour, status_id, picked)
+        info(self, "Статус тура изменён")
         self.reload()
 
     @guarded
@@ -1041,6 +1376,7 @@ class TourCardWindow(BaseWindow):
         if confirm(self, f"Отменить тур «{self._tour['name']}»?", "Отмена тура",
                    yes="Отменить тур", no="Назад"):
             services.change_tour_status(get_session(), self._tour, cancelled["id"], cancelled["name"])
+            info(self, "Тур отменён")
             self.reload()
 
     @guarded
@@ -1072,6 +1408,10 @@ class ModeBarMixin:
             return
         target = {"import": ImportWindow, "export": ExportWindow, "gpx": GpxExportWindow}[key]
         self.navigate(target)
+
+
+def with_extension(path: str, extension: str) -> str:
+    return path if path.lower().endswith(extension) else path + extension
 
 
 def safe_file_name(name: str) -> str:
@@ -1268,6 +1608,12 @@ class ExportWindow(ModeBarMixin, BaseWindow):
         self.ui.btn_export.setEnabled(True)
         if error is not None:
             set_banner(self.ui, "error", error_text(error))
+            if isinstance(error, services.FileAccessError) and confirm(
+                self, f"{error}.\nВыбрать другое место для сохранения?", "Не удалось сохранить файл",
+                yes="Выбрать", no="Отмена",
+            ):
+                self.browse()
+                self.start_export()
             return
         names = ", ".join(Path(p).name for p in written)
         set_banner(self.ui, "success", f"Файл сохранён: {names}")
@@ -1277,16 +1623,12 @@ class GpxExportWindow(ModeBarMixin, BaseWindow):
     TAB_INDEX = 2
     MODE = "gpx"
 
-    def __init__(self, route_id: Optional[int] = None, embedded: bool = False) -> None:
-        super().__init__(Ui_Gpx, nested=embedded)
+    def __init__(self) -> None:
+        super().__init__(Ui_Gpx)
         ui = self.ui
-        self._embedded = embedded
         self._points: list[dict] = []
         self._routes: dict[int, dict] = {}
-        if embedded:
-            ui.modeBar.hide()
-        else:
-            self.setup_mode_bar()
+        self.setup_mode_bar()
         ui.chkWaypoints.setChecked(True)
         ui.chkElevations.setChecked(True)
         set_banner(ui, "success", None)
@@ -1297,8 +1639,6 @@ class GpxExportWindow(ModeBarMixin, BaseWindow):
         ui.comboRoute.clear()
         for route in routes:
             ui.comboRoute.addItem(route["name"], route["id"])
-        if route_id is not None:
-            ui.comboRoute.setCurrentIndex(max(ui.comboRoute.findData(route_id), 0))
         ui.comboRoute.currentIndexChanged.connect(self.route_changed)
         ui.btn_browse.clicked.connect(self.browse)
         ui.btn_export.clicked.connect(self.start_export)
@@ -1328,10 +1668,7 @@ class GpxExportWindow(ModeBarMixin, BaseWindow):
             self.ui.inputPath.setText(path if path.lower().endswith(".gpx") else path + ".gpx")
 
     def cancel(self) -> None:
-        if self._embedded:
-            self.close()
-        else:
-            self.navigate(ImportWindow)
+        self.navigate(ImportWindow)
 
     @guarded
     def start_export(self) -> None:
@@ -1381,8 +1718,13 @@ SERVICE_BY_CHECK = (
 
 class SyncWindow(ListWindow):
     TAB_INDEX = 3
+    WATCH_TABLES = ()
+
+    def watch_fingerprint(self) -> str:
+        return api.queue_fingerprint()
 
     def __init__(self) -> None:
+        services.require_user(get_session())
         super().__init__(Ui_Sync)
         ui = self.ui
         self._status = "Готово к синхронизации" if api.is_online() else "Нет соединения"
@@ -1401,12 +1743,7 @@ class SyncWindow(ListWindow):
 
     def show_status(self) -> None:
         last = api.get_setting("last_sync", "—")
-        self.ui.lbl_status.setText(
-            '<html><head/><body><p><span style="color:#6B6560;">Статус:</span> '
-            f'<span style="color:#2C2A26;">{html.escape(self._status)}</span><br/>'
-            f'<span style="color:{GREY}; font-size:11px;">Последняя синхронизация: '
-            f"{html.escape(last)}</span></p></body></html>"
-        )
+        self.ui.lbl_status.setText(f"Статус: {self._status}\nПоследняя синхронизация: {last}")
 
     def reload(self) -> None:
         self.load(api.queue_list, self.show_queue)
@@ -1465,8 +1802,10 @@ class SyncWindow(ListWindow):
 
 class UsersWindow(ListWindow):
     TAB_INDEX = 4
+    WATCH_TABLES = ("user_account", "audit_log")
 
     def __init__(self) -> None:
+        services.require_admin(get_session())
         super().__init__(Ui_Users)
         ui = self.ui
         self._users: dict[int, dict] = {}
@@ -1540,6 +1879,7 @@ class UsersWindow(ListWindow):
         if picked is None or picked == user["role"]:
             return
         services.change_user_role(get_session(), user, picked)
+        info(self, "Роль изменена")
         self.reload()
 
     @guarded
@@ -1554,13 +1894,16 @@ class UsersWindow(ListWindow):
         )
         if confirm(self, question, "Блокировка пользователя"):
             services.set_user_blocked(get_session(), user, block)
+            info(self, "Пользователь заблокирован" if block else "Пользователь разблокирован")
             self.reload()
 
 
 class AuditWindow(ListWindow):
     TAB_INDEX = 5
+    WATCH_TABLES = ("audit_log", "user_account")
 
     def __init__(self) -> None:
+        services.require_admin(get_session())
         super().__init__(Ui_Audit)
         ui = self.ui
         self._rows: list[dict] = []
@@ -1638,19 +1981,18 @@ class AuditWindow(ListWindow):
         if not self._rows:
             warn(self, "Нет записей для экспорта", "Экспорт журнала")
             return
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Сохранить журнал аудита", "audit_log.csv", "CSV (*.csv)"
-        )
-        if not path:
-            return
-        services.export_audit(get_session(), self._rows, path)
-        info(self, f"Записей сохранено: {len(self._rows)}")
+        session, rows = get_session(), self._rows
+        path = save_file(self, "Сохранить журнал аудита", "audit_log.csv", "CSV (*.csv)",
+                         lambda p: services.export_audit(session, rows, with_extension(p, ".csv")))
+        if path:
+            info(self, f"Записей сохранено: {len(rows)}")
 
 
 class SettingsWindow(BaseWindow):
     TAB_INDEX = 6
 
     def __init__(self) -> None:
+        services.require_admin(get_session())
         super().__init__(Ui_Settings)
         ui = self.ui
         ui.input_api_key.setEchoMode(QLineEdit.EchoMode.Password)
@@ -1671,7 +2013,7 @@ class SettingsWindow(BaseWindow):
     def show_stats(self) -> None:
         stats = api.cache_stats()
         self.ui.statsValue.setText(
-            f"Записей: {stats['total']} (актуальных: {stats['valid']}) · "
+            f"Записей: {stats['total']} (актуальных: {stats['valid']}) · Фото: {stats['photos']} · "
             f"Размер: {stats['size_bytes'] / 1024:.1f} КБ"
         )
 
@@ -1730,6 +2072,9 @@ class SettingsWindow(BaseWindow):
         info(self, "\n".join(lines), "Проверка соединения")
 
 
+AUTOSYNC_DELAY_MS = 5000
+
+
 class AutoSync(QObject):
     """Выполняет очередь синхронизации при появлении соединения."""
 
@@ -1739,7 +2084,10 @@ class AutoSync(QObject):
 
     def on_changed(self, online: bool) -> None:
         if online:
-            run_async(api.process_queue, self.done)
+            QTimer.singleShot(AUTOSYNC_DELAY_MS, self.run)
+
+    def run(self) -> None:
+        run_async(api.process_queue, self.done)
 
     def done(self, _result: Any, _error: Optional[Exception]) -> None:
         pass
@@ -1787,19 +2135,31 @@ def setup_logging() -> None:
     )
 
 
+def qt_message_handler(mode: QtMsgType, _context: Any, message: str) -> None:
+    """Предупреждения Qt пишутся в журнал приложения; для шрифтов добавляется стек вызовов."""
+    if mode == QtMsgType.QtDebugMsg or mode == QtMsgType.QtInfoMsg or "propagateSizeHints" in message:
+        return
+    if "setPointSize" in message:
+        log.warning("Qt: %s\n%s", message, "".join(traceback.format_stack(limit=15)))
+    else:
+        log.warning("Qt: %s", message)
+
+
 def excepthook(exc_type, exc, tb) -> None:
     log.error("Необработанное исключение", exc_info=(exc_type, exc, tb))
     if QApplication.instance() is not None:
         QMessageBox.critical(
             None, "Непредвиденная ошибка",
-            f"Произошла непредвиденная ошибка:\n{exc}\n\nПодробности записаны в data/app.log.",
+            "Произошла непредвиденная ошибка. Подробности записаны в файл data/app.log.",
         )
 
 
 def main() -> int:
     setup_logging()
+    qInstallMessageHandler(qt_message_handler)
     app = QApplication(sys.argv)
     app.setApplicationName("Легенды Пармы")
+    QLocale.setDefault(QLocale(QLocale.Language.Russian, QLocale.Country.Russia))
     translator = QTranslator(app)
     if translator.load("qtbase_ru", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(translator)
@@ -1815,6 +2175,7 @@ def main() -> int:
             "Нет соединения с базой данных", yes="Повторить", no="Выйти",
         ):
             return 1
+    start_background_pool()
     try:
         services.purge_trash()
     except DatabaseError:
