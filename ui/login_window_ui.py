@@ -42,6 +42,34 @@ class Ui_LoginWindow(object):
 "QLineEdit[error=\"true\"], QTextEdit[error=\"true\"], QPlainTextEdit[error=\"true\"], QComboBox[error=\"true\"], QSpinBox[error=\"true\"], QDoubleSpinBox[error=\"true\"], QDateEdit[error=\"true\"], QListWidget[error=\"true\"] { border: 1px solid #B54A3A; }\n"
 "#status_lb[online=\"true\"] { background-color: #4A6741; border-radius: 3px; }\n"
 "#status_lb[online=\"false\"] { background-color: #B5483A; border-radius: 3px; }\n"
+"\n"
+"#lbl_error { background: transparent; color: #B54A3A; font-size: 9pt; }\n"
+"/* \u041f\u043e\u043b\u043e\u0441\u044b \u043f\u0440\u043e\u043a\u0440\u0443\u0442\u043a\u0438 */\n"
+"QScrollBar:vertical { background: #F5F0E8; width: 12px; margin: 0; border: none; }\n"
+"QScrollBar::handle"
+                        ":vertical { background: #D4CBBE; min-height: 28px; border-radius: 5px; margin: 2px; }\n"
+"QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; border: none; background: transparent; }\n"
+"QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }\n"
+"QScrollBar:horizontal { background: #F5F0E8; height: 12px; margin: 0; border: none; }\n"
+"QScrollBar::handle:horizontal { background: #D4CBBE; min-width: 28px; border-radius: 5px; margin: 2px; }\n"
+"QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; border: none; background: transparent; }\n"
+"QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] { background-color: #1F1D1A; color: #ECE7DE; }\n"
+"QMainWindow[theme=\"dark\"] QLabel, QMainWindow[theme=\"dark\"] QCheckBox, QMainWindow[theme=\"dark\"] QRadioButton { color: #ECE7DE; }\n"
+"QMai"
+                        "nWindow[theme=\"dark\"] QLineEdit, QMainWindow[theme=\"dark\"] QTextEdit, QMainWindow[theme=\"dark\"] QTextBrowser, QMainWindow[theme=\"dark\"] QPlainTextEdit, QMainWindow[theme=\"dark\"] QSpinBox, QMainWindow[theme=\"dark\"] QDoubleSpinBox, QMainWindow[theme=\"dark\"] QDateEdit, QMainWindow[theme=\"dark\"] QComboBox, QMainWindow[theme=\"dark\"] QListWidget, QMainWindow[theme=\"dark\"] QTableWidget { color: #ECE7DE; }\n"
+"QMainWindow[theme=\"dark\"] QComboBox QAbstractItemView, QMainWindow[theme=\"dark\"] QListView, QMainWindow[theme=\"dark\"] QCalendarWidget QAbstractItemView { background-color: #2B2926; color: #ECE7DE; selection-background-color: #34402F; selection-color: #ECE7DE; }\n"
+"QMainWindow[theme=\"dark\"] QToolTip { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] QLineEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QTextEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QPlainTextEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QComboBox[erro"
+                        "r=\"true\"], QMainWindow[theme=\"dark\"] QSpinBox[error=\"true\"], QMainWindow[theme=\"dark\"] QDoubleSpinBox[error=\"true\"], QMainWindow[theme=\"dark\"] QDateEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QListWidget[error=\"true\"] { border: 1px solid #D9695A; }\n"
+"QMainWindow[theme=\"dark\"] #status_lb[online=\"true\"] { background-color: #55794A; }\n"
+"QMainWindow[theme=\"dark\"] #status_lb[online=\"false\"] { background-color: #C55A4A; }\n"
+"QMainWindow[theme=\"dark\"] #lbl_error { color: #E58476; }\n"
+"QMainWindow[theme=\"dark\"] QScrollBar:vertical { background: #1F1D1A; }\n"
+"QMainWindow[theme=\"dark\"] QScrollBar::handle:vertical { background: #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] QScrollBar:horizontal { background: #1F1D1A; }\n"
+"QMainWindow[theme=\"dark\"] QScrollBar::handle:horizontal { background: #4A453E; }\n"
 "")
         self.centralwidget = QWidget(LoginWindow)
         self.centralwidget.setObjectName(u"centralwidget")
@@ -51,7 +79,10 @@ class Ui_LoginWindow(object):
         self.mainGlobalLayout.setContentsMargins(0, 0, 0, 0)
         self.leftPanel = QFrame(self.centralwidget)
         self.leftPanel.setObjectName(u"leftPanel")
-        self.leftPanel.setStyleSheet(u"#leftPanel { background-color: #FFFFFF; border: 1px solid #D4CBBE; }")
+        self.leftPanel.setStyleSheet(u"#leftPanel { background-color: #FFFFFF; border: 1px solid #D4CBBE; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] #leftPanel { background-color: #2B2926; border: 1px solid #4A453E; }\n"
+"")
         self.leftPanel.setFrameShape(QFrame.Shape.NoFrame)
         self.leftLayout = QVBoxLayout(self.leftPanel)
         self.leftLayout.setSpacing(16)
@@ -59,7 +90,10 @@ class Ui_LoginWindow(object):
         self.leftLayout.setContentsMargins(50, 70, 50, 50)
         self.loginsystem = QLabel(self.leftPanel)
         self.loginsystem.setObjectName(u"loginsystem")
-        self.loginsystem.setStyleSheet(u"background: transparent; font-size:20px; font-weight:600; color:#2C2A26;")
+        self.loginsystem.setStyleSheet(u"QLabel#loginsystem { background: transparent; font-size:15pt; font-weight:600; color:#2C2A26; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] QLabel#loginsystem { color: #ECE7DE; }\n"
+"")
         self.loginsystem.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.leftLayout.addWidget(self.loginsystem)
@@ -77,7 +111,10 @@ class Ui_LoginWindow(object):
         self.login_lb = QLabel(self.leftPanel)
         self.login_lb.setObjectName(u"login_lb")
         self.login_lb.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.login_lb.setStyleSheet(u"background: transparent; font-size:12px; color:#6B6560; margin-bottom:5px;")
+        self.login_lb.setStyleSheet(u"QLabel#login_lb { background: transparent; font-size:9pt; color:#6B6560; margin-bottom:5px; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] QLabel#login_lb { color: #A8A096; }\n"
+"")
 
         self.login.addWidget(self.login_lb)
 
@@ -88,7 +125,14 @@ class Ui_LoginWindow(object):
 "QLineEdit:hover { border: 1px solid #B8AE9E; }\n"
 "QLineEdit:focus { border: 1px solid #4A6741; }\n"
 "QLineEdit[error=\"true\"] { border: 1px solid #B54A3A; }\n"
-"QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }")
+"QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] QLineEdit { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] QLineEdit:hover { border: 1px solid #5A5348; }\n"
+"QMainWindow[theme=\"dark\"] QLineEdit:focus { border: 1px solid #6E9462; }\n"
+"QMainWindow[theme=\"dark\"] QLineEdit[error=\"true\"] { border: 1px solid #D9695A; }\n"
+"QMainWindow[theme=\"dark\"] QLineEdit:disabled { border: 1px dashed #4A453E; color: #8C857B; background-color: #1F1D1A; }\n"
+"")
 
         self.login.addWidget(self.login_in)
 
@@ -100,7 +144,10 @@ class Ui_LoginWindow(object):
         self.passw.setObjectName(u"passw")
         self.pasw_lb = QLabel(self.leftPanel)
         self.pasw_lb.setObjectName(u"pasw_lb")
-        self.pasw_lb.setStyleSheet(u"background: transparent; font-size:12px; color:#6B6560; margin-bottom:5px;")
+        self.pasw_lb.setStyleSheet(u"QLabel#pasw_lb { background: transparent; font-size:9pt; color:#6B6560; margin-bottom:5px; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] QLabel#pasw_lb { color: #A8A096; }\n"
+"")
 
         self.passw.addWidget(self.pasw_lb)
 
@@ -111,7 +158,14 @@ class Ui_LoginWindow(object):
 "QLineEdit:hover { border: 1px solid #B8AE9E; }\n"
 "QLineEdit:focus { border: 1px solid #4A6741; }\n"
 "QLineEdit[error=\"true\"] { border: 1px solid #B54A3A; }\n"
-"QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }")
+"QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] QLineEdit { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] QLineEdit:hover { border: 1px solid #5A5348; }\n"
+"QMainWindow[theme=\"dark\"] QLineEdit:focus { border: 1px solid #6E9462; }\n"
+"QMainWindow[theme=\"dark\"] QLineEdit[error=\"true\"] { border: 1px solid #D9695A; }\n"
+"QMainWindow[theme=\"dark\"] QLineEdit:disabled { border: 1px dashed #4A453E; color: #8C857B; background-color: #1F1D1A; }\n"
+"")
         self.passw_in.setEchoMode(QLineEdit.EchoMode.Password)
 
         self.passw.addWidget(self.passw_in)
@@ -122,15 +176,32 @@ class Ui_LoginWindow(object):
 
         self.leftLayout.addLayout(self.inputs)
 
+        self.lbl_error = QLabel(self.leftPanel)
+        self.lbl_error.setObjectName(u"lbl_error")
+        self.lbl_error.setVisible(False)
+        self.lbl_error.setWordWrap(True)
+
+        self.leftLayout.addWidget(self.lbl_error)
+
         self.checkBox_remember = QCheckBox(self.leftPanel)
         self.checkBox_remember.setObjectName(u"checkBox_remember")
-        self.checkBox_remember.setStyleSheet(u"QCheckBox { background: transparent; font-size: 13px; color: #6B6560; }\n"
+        self.checkBox_remember.setStyleSheet(u"QCheckBox { background: transparent; font-size: 9.75pt; color: #6B6560; }\n"
 "QCheckBox::indicator { width: 15px; height: 15px; border: 1px solid #D4CBBE; background-color: #FFFFFF; }\n"
 "QCheckBox::indicator:hover { border: 1px solid #3D5636; }\n"
 "QCheckBox::indicator:checked { background-color: #4A6741; border: 1px solid #4A6741; }\n"
 "QCheckBox::indicator:pressed { background-color: #334A2E; }\n"
 "QCheckBox::indicator:disabled { background-color: #E5DFD4; border: 1px solid #E5DFD4; }\n"
-"QCheckBox:disabled { color: #A39E94; }")
+"QCheckBox:disabled { color: #A39E94; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] QCheckBox { color: #A8A096; }\n"
+"QMainWindow[theme=\"dark\"] QCheckBox::indicator { border: 1px solid #4A453E; background-color: #2B2926; }\n"
+"QMainWindow[theme=\"dark\"] QCheckBox::indicator:hover { border: 1px solid #7BA56E; }\n"
+"QMainWindow[theme=\"dark\"] QCheckBox::indicator:checked { background-color: #55794A; border: 1px solid #6E9462; }\n"
+"QMainWindow[theme=\"dar"
+                        "k\"] QCheckBox::indicator:pressed { background-color: #3C5733; }\n"
+"QMainWindow[theme=\"dark\"] QCheckBox::indicator:disabled { background-color: #3A3731; border: 1px solid #3A3731; }\n"
+"QMainWindow[theme=\"dark\"] QCheckBox:disabled { color: #8C857B; }\n"
+"")
 
         self.leftLayout.addWidget(self.checkBox_remember)
 
@@ -138,11 +209,18 @@ class Ui_LoginWindow(object):
         self.login_btn.setObjectName(u"login_btn")
         self.login_btn.setMinimumSize(QSize(0, 32))
         self.login_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.login_btn.setStyleSheet(u"QPushButton { background-color: #4A6741; color: #FFFFFF; font-size: 14px; font-weight: 600; border-radius: 4px; border: none; width:332px; height:auto; }\n"
+        self.login_btn.setStyleSheet(u"QPushButton { background-color: #4A6741; color: #FFFFFF; font-size: 10.5pt; font-weight: 600; border-radius: 4px; border: none; width:332px; height:auto; }\n"
 "QPushButton:hover { background-color: #3D5636; }\n"
 "QPushButton:pressed { background-color: #334A2E; }\n"
 "QPushButton:disabled { background-color: #A8B5A0; color: #FFFFFF; }\n"
-"QPushButton:focus { border: 1px dashed #4A6741; }")
+"QPushButton:focus { border: 1px dashed #4A6741; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] QPushButton { background-color: #55794A; color: #FFFFFF; }\n"
+"QMainWindow[theme=\"dark\"] QPushButton:hover { background-color: #4A6A3F; }\n"
+"QMainWindow[theme=\"dark\"] QPushButton:pressed { background-color: #3C5733; }\n"
+"QMainWindow[theme=\"dark\"] QPushButton:disabled { background-color: #3B4637; color: #FFFFFF; }\n"
+"QMainWindow[theme=\"dark\"] QPushButton:focus { border: 1px dashed #6E9462; }\n"
+"")
 
         self.leftLayout.addWidget(self.login_btn)
 
@@ -151,22 +229,36 @@ class Ui_LoginWindow(object):
         self.guest_btn = QPushButton(self.leftPanel)
         self.guest_btn.setObjectName(u"guest_btn")
         self.guest_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.guest_btn.setStyleSheet(u"QPushButton { background: transparent; border: none; color: #3D6B4F; text-align: center; font-size: 13px; }\n"
+        self.guest_btn.setStyleSheet(u"QPushButton { background: transparent; border: none; color: #3D6B4F; text-align: center; font-size: 9.75pt; }\n"
 "QPushButton:hover { color: #2F543D; text-decoration: underline; }\n"
 "QPushButton:pressed { color: #254432; }\n"
 "QPushButton:focus { border: 1px dashed #4A6741; }\n"
-"QPushButton:disabled { color: #A39E94; }")
+"QPushButton:disabled { color: #A39E94; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] QPushButton { color: #3D6B4F; }\n"
+"QMainWindow[theme=\"dark\"] QPushButton:hover { color: #2F543D; }\n"
+"QMainWindow[theme=\"dark\"] QPushButton:pressed { color: #254432; }\n"
+"QMainWindow[theme=\"dark\"] QPushButton:focus { border: 1px dashed #6E9462; }\n"
+"QMainWindow[theme=\"dark\"] QPushButton:disabled { color: #8C857B; }\n"
+"")
 
         self.link_btns.addWidget(self.guest_btn)
 
         self.reg_btn = QPushButton(self.leftPanel)
         self.reg_btn.setObjectName(u"reg_btn")
         self.reg_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.reg_btn.setStyleSheet(u"QPushButton { background: transparent; border: none; color: #3D6B4F; text-align: center; font-size: 13px; }\n"
+        self.reg_btn.setStyleSheet(u"QPushButton { background: transparent; border: none; color: #3D6B4F; text-align: center; font-size: 9.75pt; }\n"
 "QPushButton:hover { color: #2F543D; text-decoration: underline; }\n"
 "QPushButton:pressed { color: #254432; }\n"
 "QPushButton:focus { border: 1px dashed #4A6741; }\n"
-"QPushButton:disabled { color: #A39E94; }")
+"QPushButton:disabled { color: #A39E94; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] QPushButton { color: #3D6B4F; }\n"
+"QMainWindow[theme=\"dark\"] QPushButton:hover { color: #2F543D; }\n"
+"QMainWindow[theme=\"dark\"] QPushButton:pressed { color: #254432; }\n"
+"QMainWindow[theme=\"dark\"] QPushButton:focus { border: 1px dashed #6E9462; }\n"
+"QMainWindow[theme=\"dark\"] QPushButton:disabled { color: #8C857B; }\n"
+"")
 
         self.link_btns.addWidget(self.reg_btn)
 
@@ -184,14 +276,20 @@ class Ui_LoginWindow(object):
         self.dividerLine.setObjectName(u"dividerLine")
         self.dividerLine.setMinimumSize(QSize(1, 0))
         self.dividerLine.setMaximumSize(QSize(1, 16777215))
-        self.dividerLine.setStyleSheet(u"#dividerLine { background-color: #D4CBBE; }")
+        self.dividerLine.setStyleSheet(u"#dividerLine { background-color: #D4CBBE; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] #dividerLine { background-color: #4A453E; }\n"
+"")
         self.dividerLine.setFrameShape(QFrame.Shape.NoFrame)
 
         self.mainGlobalLayout.addWidget(self.dividerLine)
 
         self.rightPanel = QFrame(self.centralwidget)
         self.rightPanel.setObjectName(u"rightPanel")
-        self.rightPanel.setStyleSheet(u"#rightPanel { background-color: #EDE6D9; }")
+        self.rightPanel.setStyleSheet(u"#rightPanel { background-color: #EDE6D9; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] #rightPanel { background-color: #34312C; }\n"
+"")
         self.rightPanel.setFrameShape(QFrame.Shape.NoFrame)
         self.rightLayout = QVBoxLayout(self.rightPanel)
         self.rightLayout.setSpacing(0)
@@ -207,7 +305,12 @@ class Ui_LoginWindow(object):
         self.logo.setObjectName(u"logo")
         self.logo.setMinimumSize(QSize(64, 64))
         self.logo.setMaximumSize(QSize(64, 64))
-        self.logo.setStyleSheet(u"QLabel { background-color: #FFFFFF; border-radius: 4px; } QLabel:hover { border: 2px solid #B8934A; } QLabel:pressed { border: 2px solid #A6823F; }")
+        self.logo.setStyleSheet(u"QLabel { background-color: #FFFFFF; border-radius: 4px; } QLabel:hover { border: 2px solid #B8934A; } QLabel:pressed { border: 2px solid #A6823F; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] QLabel { background-color: #2B2926; }\n"
+"QMainWindow[theme=\"dark\"] QLabel:hover { border: 2px solid #B8934A; }\n"
+"QMainWindow[theme=\"dark\"] QLabel:pressed { border: 2px solid #A6823F; }\n"
+"")
         self.logo.setPixmap(QPixmap(u":/login/icons/logo.png"))
         self.logo.setScaledContents(True)
         self.logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -216,14 +319,20 @@ class Ui_LoginWindow(object):
 
         self.name = QLabel(self.rightPanel)
         self.name.setObjectName(u"name")
-        self.name.setStyleSheet(u"background: transparent; font-size:26px; font-weight:600; color:#C4A35A")
+        self.name.setStyleSheet(u"QLabel#name { background: transparent; font-size:19.5pt; font-weight:600; color:#C4A35A }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] QLabel#name { color: #C4A35A; }\n"
+"")
         self.name.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.gridLayout.addWidget(self.name, 2, 0, 1, 1)
 
         self.description = QLabel(self.rightPanel)
         self.description.setObjectName(u"description")
-        self.description.setStyleSheet(u"background: transparent; color:#6B6560; font-size:14px;")
+        self.description.setStyleSheet(u"QLabel#description { background: transparent; color:#6B6560; font-size:10.5pt; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] QLabel#description { color: #A8A096; }\n"
+"")
         self.description.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.gridLayout.addWidget(self.description, 3, 0, 1, 1)

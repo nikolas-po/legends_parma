@@ -2,6 +2,43 @@
 <ui version="4.0">
  <class>RegWindow</class>
  <widget class="QMainWindow" name="RegWindow">
+  <property name="styleSheet">
+   <string notr="true">/* Явные цвета текста: приложение не зависит от тёмной темы системы */
+QLabel, QCheckBox, QRadioButton { color: #2C2A26; }
+QLineEdit, QTextEdit, QTextBrowser, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QComboBox, QListWidget, QTableWidget { color: #2C2A26; }
+QComboBox QAbstractItemView, QListView, QCalendarWidget QAbstractItemView { background-color: #FFFFFF; color: #2C2A26; selection-background-color: #E8EDE4; selection-color: #2C2A26; }
+QTextBrowser { background: transparent; border: none; }
+QToolTip { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; }
+
+/* Состояния, которые переключает приложение через свойства виджетов */
+QLineEdit[error=&quot;true&quot;], QTextEdit[error=&quot;true&quot;], QPlainTextEdit[error=&quot;true&quot;], QComboBox[error=&quot;true&quot;], QSpinBox[error=&quot;true&quot;], QDoubleSpinBox[error=&quot;true&quot;], QDateEdit[error=&quot;true&quot;], QListWidget[error=&quot;true&quot;] { border: 1px solid #B54A3A; }
+#status_lb[online=&quot;true&quot;] { background-color: #4A6741; border-radius: 3px; }
+#status_lb[online=&quot;false&quot;] { background-color: #B5483A; border-radius: 3px; }
+#lbl_error { background: transparent; color: #B54A3A; font-size: 9pt; }
+/* Полосы прокрутки */
+QScrollBar:vertical { background: #F5F0E8; width: 12px; margin: 0; border: none; }
+QScrollBar::handle:vertical { background: #D4CBBE; min-height: 28px; border-radius: 5px; margin: 2px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; border: none; background: transparent; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QScrollBar:horizontal { background: #F5F0E8; height: 12px; margin: 0; border: none; }
+QScrollBar::handle:horizontal { background: #D4CBBE; min-width: 28px; border-radius: 5px; margin: 2px; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; border: none; background: transparent; }
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QLabel, QMainWindow[theme=&quot;dark&quot;] QCheckBox, QMainWindow[theme=&quot;dark&quot;] QRadioButton { color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit, QMainWindow[theme=&quot;dark&quot;] QTextEdit, QMainWindow[theme=&quot;dark&quot;] QTextBrowser, QMainWindow[theme=&quot;dark&quot;] QPlainTextEdit, QMainWindow[theme=&quot;dark&quot;] QSpinBox, QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox, QMainWindow[theme=&quot;dark&quot;] QDateEdit, QMainWindow[theme=&quot;dark&quot;] QComboBox, QMainWindow[theme=&quot;dark&quot;] QListWidget, QMainWindow[theme=&quot;dark&quot;] QTableWidget { color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] QComboBox QAbstractItemView, QMainWindow[theme=&quot;dark&quot;] QListView, QMainWindow[theme=&quot;dark&quot;] QCalendarWidget QAbstractItemView { background-color: #2B2926; color: #ECE7DE; selection-background-color: #34402F; selection-color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] QToolTip { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QTextEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QPlainTextEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QComboBox[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QSpinBox[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QDateEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QListWidget[error=&quot;true&quot;] { border: 1px solid #D9695A; }
+QMainWindow[theme=&quot;dark&quot;] #status_lb[online=&quot;true&quot;] { background-color: #55794A; }
+QMainWindow[theme=&quot;dark&quot;] #status_lb[online=&quot;false&quot;] { background-color: #C55A4A; }
+QMainWindow[theme=&quot;dark&quot;] #lbl_error { color: #E58476; }
+QMainWindow[theme=&quot;dark&quot;] QScrollBar:vertical { background: #1F1D1A; }
+QMainWindow[theme=&quot;dark&quot;] QScrollBar::handle:vertical { background: #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] QScrollBar:horizontal { background: #1F1D1A; }
+QMainWindow[theme=&quot;dark&quot;] QScrollBar::handle:horizontal { background: #4A453E; }
+</string>
+  </property>
   <property name="geometry">
    <rect>
     <x>0</x>
@@ -23,16 +60,8 @@
     <item>
      <widget class="QFrame" name="leftPanel">
       <property name="styleSheet"><string notr="true">#leftPanel { background-color: #FFFFFF; }
-/* Явные цвета текста: приложение не зависит от тёмной темы системы */
-QLabel, QCheckBox, QRadioButton { color: #2C2A26; }
-QLineEdit, QTextEdit, QTextBrowser, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QComboBox, QListWidget, QTableWidget { color: #2C2A26; }
-QComboBox QAbstractItemView, QListView, QCalendarWidget QAbstractItemView { background-color: #FFFFFF; color: #2C2A26; selection-background-color: #E8EDE4; selection-color: #2C2A26; }
-QTextBrowser { background: transparent; border: none; }
-QToolTip { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; }
-/* Состояния, которые переключает приложение через свойства виджетов */
-QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], QComboBox[error="true"], QSpinBox[error="true"], QDoubleSpinBox[error="true"], QDateEdit[error="true"], QListWidget[error="true"] { border: 1px solid #B54A3A; }
-#status_lb[online="true"] { background-color: #4A6741; border-radius: 3px; }
-#status_lb[online="false"] { background-color: #B5483A; border-radius: 3px; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] #leftPanel { background-color: #2B2926; }
 </string></property>
       <property name="frameShape"><enum>QFrame::Shape::NoFrame</enum></property>
       <layout class="QVBoxLayout" name="leftLayout">
@@ -43,7 +72,10 @@ QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], 
        <property name="bottomMargin"><number>50</number></property>
        <item>
         <widget class="QLabel" name="register_2">
-         <property name="styleSheet"><string notr="true">background: transparent; font-size:20px; font-weight:600; color:#2C2A26;</string></property>
+         <property name="styleSheet"><string notr="true">QLabel#register_2 { background: transparent; font-size:15pt; font-weight:600; color:#2C2A26; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QLabel#register_2 { color: #ECE7DE; }
+</string></property>
          <property name="text"><string>Регистрация</string></property>
          <property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property>
         </widget>
@@ -63,7 +95,10 @@ QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], 
            <item>
             <widget class="QLabel" name="login_lb">
              <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
-             <property name="styleSheet"><string notr="true">background: transparent; font-size:12px; color:#6B6560; margin-bottom:5px;</string></property>
+             <property name="styleSheet"><string notr="true">QLabel#login_lb { background: transparent; font-size:9pt; color:#6B6560; margin-bottom:5px; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QLabel#login_lb { color: #A8A096; }
+</string></property>
              <property name="text"><string>Логин</string></property>
             </widget>
            </item>
@@ -74,8 +109,15 @@ QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], 
               <string notr="true">QLineEdit { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; border-radius: 4px; padding: 0 10px; width:332px; height:auto; }
 QLineEdit:hover { border: 1px solid #B8AE9E; }
 QLineEdit:focus { border: 1px solid #4A6741; }
-QLineEdit[error="true"] { border: 1px solid #B54A3A; }
-QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }</string>
+QLineEdit[error=&quot;true&quot;] { border: 1px solid #B54A3A; }
+QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QLineEdit { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:hover { border: 1px solid #5A5348; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:focus { border: 1px solid #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit[error=&quot;true&quot;] { border: 1px solid #D9695A; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:disabled { border: 1px dashed #4A453E; color: #8C857B; background-color: #1F1D1A; }
+</string>
              </property>
             </widget>
            </item>
@@ -86,7 +128,10 @@ QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-colo
            <property name="spacing"><number>5</number></property>
            <item>
             <widget class="QLabel" name="name_lb">
-             <property name="styleSheet"><string notr="true">background: transparent; font-size:12px; color:#6B6560; margin-bottom:5px;</string></property>
+             <property name="styleSheet"><string notr="true">QLabel#name_lb { background: transparent; font-size:9pt; color:#6B6560; margin-bottom:5px; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QLabel#name_lb { color: #A8A096; }
+</string></property>
              <property name="text"><string>Имя</string></property>
             </widget>
            </item>
@@ -97,8 +142,15 @@ QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-colo
               <string notr="true">QLineEdit { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; border-radius: 4px; padding: 0 10px; width:332px; height:auto; }
 QLineEdit:hover { border: 1px solid #B8AE9E; }
 QLineEdit:focus { border: 1px solid #4A6741; }
-QLineEdit[error="true"] { border: 1px solid #B54A3A; }
-QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }</string>
+QLineEdit[error=&quot;true&quot;] { border: 1px solid #B54A3A; }
+QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QLineEdit { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:hover { border: 1px solid #5A5348; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:focus { border: 1px solid #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit[error=&quot;true&quot;] { border: 1px solid #D9695A; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:disabled { border: 1px dashed #4A453E; color: #8C857B; background-color: #1F1D1A; }
+</string>
              </property>
             </widget>
            </item>
@@ -109,7 +161,10 @@ QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-colo
            <property name="spacing"><number>5</number></property>
            <item>
             <widget class="QLabel" name="passw_lb">
-             <property name="styleSheet"><string notr="true">background: transparent; font-size:12px; color:#6B6560; margin-bottom:5px;</string></property>
+             <property name="styleSheet"><string notr="true">QLabel#passw_lb { background: transparent; font-size:9pt; color:#6B6560; margin-bottom:5px; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QLabel#passw_lb { color: #A8A096; }
+</string></property>
              <property name="text"><string>Пароль</string></property>
             </widget>
            </item>
@@ -121,8 +176,15 @@ QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-colo
               <string notr="true">QLineEdit { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; border-radius: 4px; padding: 0 10px; width:332px; height:auto; }
 QLineEdit:hover { border: 1px solid #B8AE9E; }
 QLineEdit:focus { border: 1px solid #4A6741; }
-QLineEdit[error="true"] { border: 1px solid #B54A3A; }
-QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }</string>
+QLineEdit[error=&quot;true&quot;] { border: 1px solid #B54A3A; }
+QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QLineEdit { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:hover { border: 1px solid #5A5348; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:focus { border: 1px solid #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit[error=&quot;true&quot;] { border: 1px solid #D9695A; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:disabled { border: 1px dashed #4A453E; color: #8C857B; background-color: #1F1D1A; }
+</string>
              </property>
             </widget>
            </item>
@@ -133,7 +195,10 @@ QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-colo
            <property name="spacing"><number>5</number></property>
            <item>
             <widget class="QLabel" name="passw_lb_2">
-             <property name="styleSheet"><string notr="true">background: transparent; font-size:12px; color:#6B6560; margin-bottom:5px;</string></property>
+             <property name="styleSheet"><string notr="true">QLabel#passw_lb_2 { background: transparent; font-size:9pt; color:#6B6560; margin-bottom:5px; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QLabel#passw_lb_2 { color: #A8A096; }
+</string></property>
              <property name="text"><string>Подтверждение пароля</string></property>
             </widget>
            </item>
@@ -145,8 +210,15 @@ QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-colo
               <string notr="true">QLineEdit { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; border-radius: 4px; padding: 0 10px; width:332px; height:auto; }
 QLineEdit:hover { border: 1px solid #B8AE9E; }
 QLineEdit:focus { border: 1px solid #4A6741; }
-QLineEdit[error="true"] { border: 1px solid #B54A3A; }
-QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }</string>
+QLineEdit[error=&quot;true&quot;] { border: 1px solid #B54A3A; }
+QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QLineEdit { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:hover { border: 1px solid #5A5348; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:focus { border: 1px solid #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit[error=&quot;true&quot;] { border: 1px solid #D9695A; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:disabled { border: 1px dashed #4A453E; color: #8C857B; background-color: #1F1D1A; }
+</string>
              </property>
             </widget>
            </item>
@@ -155,15 +227,28 @@ QLineEdit:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-colo
         </layout>
        </item>
        <item>
+        <widget class="QLabel" name="lbl_error">
+         <property name="visible"><bool>false</bool></property>
+         <property name="wordWrap"><bool>true</bool></property>
+        </widget>
+       </item>
+       <item>
         <widget class="QPushButton" name="reg_btn_2">
          <property name="minimumSize"><size><width>0</width><height>32</height></size></property>
          <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
          <property name="styleSheet">
-          <string notr="true">QPushButton { background-color: #4A6741; color: #FFFFFF; font-size: 14px; font-weight: 600; border-radius: 4px; border: none; width:332px; height:auto; }
+          <string notr="true">QPushButton { background-color: #4A6741; color: #FFFFFF; font-size: 10.5pt; font-weight: 600; border-radius: 4px; border: none; width:332px; height:auto; }
 QPushButton:hover { background-color: #3D5636; }
 QPushButton:pressed { background-color: #334A2E; }
 QPushButton:disabled { background-color: #A8B5A0; color: #FFFFFF; }
-QPushButton:focus { border: 1px dashed #4A6741; }</string>
+QPushButton:focus { border: 1px dashed #4A6741; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QPushButton { background-color: #55794A; color: #FFFFFF; }
+QMainWindow[theme=&quot;dark&quot;] QPushButton:hover { background-color: #4A6A3F; }
+QMainWindow[theme=&quot;dark&quot;] QPushButton:pressed { background-color: #3C5733; }
+QMainWindow[theme=&quot;dark&quot;] QPushButton:disabled { background-color: #3B4637; color: #FFFFFF; }
+QMainWindow[theme=&quot;dark&quot;] QPushButton:focus { border: 1px dashed #6E9462; }
+</string>
          </property>
          <property name="text"><string>Зарегистрироваться</string></property>
         </widget>
@@ -174,11 +259,18 @@ QPushButton:focus { border: 1px dashed #4A6741; }</string>
           <widget class="QPushButton" name="log_btn">
            <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
            <property name="styleSheet">
-            <string notr="true">QPushButton { background: transparent; border: none; color: #3D6B4F; text-align: center; font-size: 13px; }
+            <string notr="true">QPushButton { background: transparent; border: none; color: #3D6B4F; text-align: center; font-size: 9.75pt; }
 QPushButton:hover { color: #2F543D; text-decoration: underline; }
 QPushButton:pressed { color: #254432; }
 QPushButton:focus { border: 1px dashed #4A6741; }
-QPushButton:disabled { color: #A39E94; }</string>
+QPushButton:disabled { color: #A39E94; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QPushButton { color: #3D6B4F; }
+QMainWindow[theme=&quot;dark&quot;] QPushButton:hover { color: #2F543D; }
+QMainWindow[theme=&quot;dark&quot;] QPushButton:pressed { color: #254432; }
+QMainWindow[theme=&quot;dark&quot;] QPushButton:focus { border: 1px dashed #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] QPushButton:disabled { color: #8C857B; }
+</string>
            </property>
            <property name="text"><string>Уже есть аккаунт? Войти</string></property>
           </widget>
@@ -198,13 +290,19 @@ QPushButton:disabled { color: #A39E94; }</string>
      <widget class="QFrame" name="dividerLine">
       <property name="minimumSize"><size><width>1</width><height>0</height></size></property>
       <property name="maximumSize"><size><width>1</width><height>16777215</height></size></property>
-      <property name="styleSheet"><string notr="true">#dividerLine { background-color: #D4CBBE; }</string></property>
+      <property name="styleSheet"><string notr="true">#dividerLine { background-color: #D4CBBE; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] #dividerLine { background-color: #4A453E; }
+</string></property>
       <property name="frameShape"><enum>QFrame::Shape::NoFrame</enum></property>
      </widget>
     </item>
     <item>
      <widget class="QFrame" name="rightPanel">
-      <property name="styleSheet"><string notr="true">#rightPanel { background-color: #EDE6D9; }</string></property>
+      <property name="styleSheet"><string notr="true">#rightPanel { background-color: #EDE6D9; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] #rightPanel { background-color: #34312C; }
+</string></property>
       <property name="frameShape"><enum>QFrame::Shape::NoFrame</enum></property>
       <layout class="QVBoxLayout" name="rightLayout">
        <property name="spacing"><number>0</number></property>
@@ -222,7 +320,10 @@ QPushButton:disabled { color: #A39E94; }</string>
         <layout class="QGridLayout" name="gridLayout">
          <item row="3" column="0">
           <widget class="QLabel" name="description">
-           <property name="styleSheet"><string notr="true">background: transparent; color:#6B6560; font-size:14px;</string></property>
+           <property name="styleSheet"><string notr="true">QLabel#description { background: transparent; color:#6B6560; font-size:10.5pt; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QLabel#description { color: #A8A096; }
+</string></property>
            <property name="text"><string>Учёт и планирование туристических маршрутов
 Республики Коми</string></property>
            <property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property>
@@ -232,7 +333,12 @@ QPushButton:disabled { color: #A39E94; }</string>
           <widget class="QLabel" name="logo">
            <property name="minimumSize"><size><width>64</width><height>64</height></size></property>
            <property name="maximumSize"><size><width>64</width><height>64</height></size></property>
-           <property name="styleSheet"><string notr="true">QLabel { background-color: #FFFFFF; border-radius: 4px; } QLabel:hover { border: 2px solid #B8934A; } QLabel:pressed { border: 2px solid #A6823F; }</string></property>
+           <property name="styleSheet"><string notr="true">QLabel { background-color: #FFFFFF; border-radius: 4px; } QLabel:hover { border: 2px solid #B8934A; } QLabel:pressed { border: 2px solid #A6823F; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QLabel { background-color: #2B2926; }
+QMainWindow[theme=&quot;dark&quot;] QLabel:hover { border: 2px solid #B8934A; }
+QMainWindow[theme=&quot;dark&quot;] QLabel:pressed { border: 2px solid #A6823F; }
+</string></property>
            <property name="text"><string/></property>
            <property name="pixmap"><pixmap resource="../qrc/login_res.qrc">:/login/icons/logo.png</pixmap></property>
            <property name="scaledContents"><bool>true</bool></property>
@@ -241,7 +347,10 @@ QPushButton:disabled { color: #A39E94; }</string>
          </item>
          <item row="2" column="0">
           <widget class="QLabel" name="name">
-           <property name="styleSheet"><string notr="true">background: transparent; font-size:26px; font-weight:600; color:#C4A35A</string></property>
+           <property name="styleSheet"><string notr="true">QLabel#name { background: transparent; font-size:19.5pt; font-weight:600; color:#C4A35A }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QLabel#name { color: #C4A35A; }
+</string></property>
            <property name="text"><string>Легенды Пармы</string></property>
            <property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property>
           </widget>

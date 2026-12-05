@@ -16,8 +16,9 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QImage, QKeySequence, QLinearGradient, QPainter,
     QPalette, QPixmap, QRadialGradient, QTransform)
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
-    QMainWindow, QPushButton, QSizePolicy, QSpacerItem,
-    QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
+    QListView, QListWidget, QListWidgetItem, QMainWindow,
+    QPushButton, QSizePolicy, QSpacerItem, QTabWidget,
+    QTextBrowser, QVBoxLayout, QWidget)
 import login_res_rc
 
 class Ui_mainWindow(object):
@@ -29,7 +30,7 @@ class Ui_mainWindow(object):
         mainWindow.setStyleSheet(u"#centralwidget { background-color: #F5F0E8; }\n"
 "#headerFrame { background-color: #2C2A26; border-bottom: 1px solid rgba(255,255,255,0.2); }\n"
 "#headerFrame QLabel { color: #F5F0E8; border: none; }\n"
-"#logout_btn { background-color: transparent; color: #F5F0E8; border: 1px solid rgba(255, 255, 255, 0.25); padding: 3px 10px; font-size: 12px; border-radius: 4px; }\n"
+"#logout_btn { background-color: transparent; color: #F5F0E8; border: 1px solid rgba(255, 255, 255, 0.25); padding: 3px 10px; font-size: 9pt; border-radius: 4px; }\n"
 "#logout_btn:hover { background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.4); }\n"
 "#logout_btn:pressed { background-color: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.5); }\n"
 "#logout_btn:focus { border: 1px dashed #F5F0E8; }\n"
@@ -40,48 +41,48 @@ class Ui_mainWindow(object):
 "#pointsFrame, #reviewsFrame, #infoFrame { background-color: #FFFFFF; border: 1px solid #D4CBBE; }\n"
 "#mapFrame { background-color: #EDE6D9; border: 1px solid #D4CBBE; }\n"
 ""
-                        "#mapFrame QLabel { background: #FFFFFF; border: 1px solid #D4CBBE; color: #6B6560; font-size: 11px; padding: 4px 8px; }\n"
-"#pointsFrame QLabel#lbl_points_title, #reviewsFrame QLabel#lbl_reviews_title, #rightZone QLabel#lbl_route_props, #rightZone QLabel#lbl_route_desc_title { font-size: 11px; color: #6B6560; }\n"
+                        "#mapFrame QLabel { background: #FFFFFF; border: 1px solid #D4CBBE; color: #6B6560; font-size: 8.25pt; padding: 4px 8px; }\n"
+"#pointsFrame QLabel#lbl_points_title, #reviewsFrame QLabel#lbl_reviews_title, #rightZone QLabel#lbl_route_props, #rightZone QLabel#lbl_route_desc_title { font-size: 8.25pt; color: #6B6560; }\n"
 "#point1Frame, #point2Frame { background: #FFFFFF; border: 1px solid #D4CBBE; }\n"
 "#point1Frame QLabel, #point2Frame QLabel { border: none; }\n"
-"#point1Frame QLabel#lbl_p1_name, #point2Frame QLabel#lbl_p2_name { font-size: 12px; font-weight: 600; color: #2C2A26; }\n"
-"#point1Frame QLabel#lbl_p1_coords, #point2Frame QLabel#lbl_p2_coords { font-size: 11px; font-family: monospace; color: #6B6560; }\n"
+"#point1Frame QLabel#lbl_p1_name, #point2Frame QLabel#lbl_p2_name { font-size: 9pt; font-weight: 600; color: #2C2A26; }\n"
+"#point1Frame QLabel#lbl_p1_coords, #point2Frame QLabel#lbl_p2_coords { font-size: 8.25pt; font-family: monospace; color: #6B6560; }\n"
 "#weatherFrame { background-color: #EDE6D9; border: 1px solid #D4CBBE; }\n"
 "#weatherFrame QLabel { border: none; }\n"
-"#weatherFrame QLabel#lbl_weather_title { font-size: 11px; color: #6B6560; }\n"
-"#weatherFrame QLabel#lbl_temp { font-size: 24px; font-weight: 600; color: #2C2A26; }\n"
-"#weatherFrame QL"
-                        "abel#lbl_weather_desc { font-size: 13px; font-weight: 600; color: #2C2A26; }\n"
-"#weatherFrame QLabel#lbl_weather_cache { font-size: 11px; color: #6B6560; }\n"
-"#reviewsFrame QLabel#lbl_stars { font-size: 12px; color: #C4A35A; }\n"
-"#reviewItemLayout QLabel#lbl_review_text { font-size: 12px; color: #6B6560; }\n"
-"#reviewItemLayout QLabel#lbl_review_author { font-size: 11px; color: #A39E94; }\n"
+"#weatherFrame QLabel#lbl_weather_title { font-size: 8.25pt; color: #6B6560; }\n"
+"#weatherFrame QLabel#lbl_temp { font-size: 18pt; font-weight: 600; color: #2C2A26; }\n"
+"#weatherF"
+                        "rame QLabel#lbl_weather_desc { font-size: 9.75pt; font-weight: 600; color: #2C2A26; }\n"
+"#weatherFrame QLabel#lbl_weather_cache { font-size: 8.25pt; color: #6B6560; }\n"
+"#reviewsFrame QLabel#lbl_stars { font-size: 9pt; color: #C4A35A; }\n"
+"#reviewItemLayout QLabel#lbl_review_text { font-size: 9pt; color: #6B6560; }\n"
+"#reviewItemLayout QLabel#lbl_review_author { font-size: 8.25pt; color: #A39E94; }\n"
 "#review_line { border: none; border-top: 1px solid #D4CBBE; max-height: 1px; }\n"
-"#rightZone QLabel#lbl_route_title { font-size: 15px; font-weight: 600; color: #2C2A26; }\n"
-"#rightZone QLabel#lbl_route_desc { font-size: 12px; color: #6B6560; }\n"
+"#rightZone QLabel#lbl_route_title { font-size: 11.25pt; font-weight: 600; color: #2C2A26; }\n"
+"#rightZone QLabel#lbl_route_desc { font-size: 9pt; color: #6B6560; }\n"
 "#info_line { border: none; border-top: 1px solid #D4CBBE; max-height: 1px; }\n"
 "\n"
 "#actionBarFrame { background-color: #FFFFFF; border-top: 1px solid #D4CBBE; }\n"
-"#btn_back { padding: 3px 9px; font-size: 12px; color: #6B6560; background: transparent; border: none; }\n"
+"#btn_back { padding: 3px 9px; font-size: 9pt; color: #6B6560; background: transparent; border: none; }\n"
 "#btn_back:hover { background: #F5F0E8; color: #2C2A26; }\n"
-"#btn_back:pressed { background: #EDE6D9"
-                        "; }\n"
+"#btn_back:pressed { backgro"
+                        "und: #EDE6D9; }\n"
 "#btn_back:focus { border: 1px dashed #4A6741; }\n"
 "\n"
-"#btn_edit, #btn_export, #btn_leave_review, #btn_update_weather { background: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; padding: 3px 9px; font-size: 12px; border-radius: 4px; }\n"
+"#btn_edit, #btn_export, #btn_leave_review, #btn_update_weather { background: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; padding: 3px 9px; font-size: 9pt; border-radius: 4px; }\n"
 "#btn_edit:hover, #btn_export:hover, #btn_leave_review:hover, #btn_update_weather:hover { background: #F5F0E8; border: 1px solid #4A6741; }\n"
 "#btn_edit:pressed, #btn_export:pressed, #btn_leave_review:pressed, #btn_update_weather:pressed { background: #EDE6D9; }\n"
 "#btn_edit:disabled, #btn_export:disabled, #btn_leave_review:disabled, #btn_update_weather:disabled { background: #FFFFFF; color: #A39E94; border: 1px solid #E5DFD4; }\n"
 "#btn_edit:focus, #btn_export:focus, #btn_leave_review:focus, #btn_update_weather:focus { border: 1px dashed #4A6741; }\n"
 "\n"
-"#btn_schedule { background: #4A6741; color: #FFFFFF; border: none; padding: 3px 9px; font-size: 12px; border-radius: 4px; }\n"
+"#btn_schedule { background: #4A6741; color: #FFFFFF; border: none; padding: 3px 9px; font-size: 9pt; border-radius: 4px; }\n"
 "#btn_schedule:hover { background: #3D5636; }\n"
-"#btn_schedule:pressed { bac"
-                        "kground: #334A2E; }\n"
+"#btn_schedule:pre"
+                        "ssed { background: #334A2E; }\n"
 "#btn_schedule:disabled { background: #A8B5A0; }\n"
 "#btn_schedule:focus { border: 1px dashed #4A6741; }\n"
 "\n"
-"#btn_delete { background: #FFFFFF; color: #B54A3A; border: 1px solid #B54A3A; padding: 3px 9px; font-size: 12px; border-radius: 4px; }\n"
+"#btn_delete { background: #FFFFFF; color: #B54A3A; border: 1px solid #B54A3A; padding: 3px 9px; font-size: 9pt; border-radius: 4px; }\n"
 "#btn_delete:hover { background: #F5E8E6; }\n"
 "#btn_delete:pressed { background: #EBD5D1; }\n"
 "#btn_delete:disabled { background: #FFFFFF; color: #D4A39C; border: 1px solid #E5C4BF; }\n"
@@ -89,21 +90,105 @@ class Ui_mainWindow(object):
 "\n"
 "QTabWidget::panel { border: none; background-color: #FFFFFF; }\n"
 "QTabBar { background-color: #FFFFFF; border: none; qproperty-drawBase: 0; qproperty-expanding: true; }\n"
-"QTabBar::tab { height: 40px; background-color: #FFFFFF; color: #6B6560; font-size: 12px; font-weight: normal; padding: 0px 30px; border: none; border-bottom: 2px solid transparent; border-top: 1px solid #D4CBBE; text-align: center; }\n"
+"QTabBar::tab { height: 40px; background-color: #FFFFFF; color: #6B6560; font-size: 9pt; font-weight: normal; padding: 0px 30px; border: none; border-bottom: 2px solid transparent; border-top: 1px solid #D4CBBE; text-align: center; }\n"
 "QTabBar::tab:hover { color: #2C2A26; }\n"
-"QTabBar::tab:selected { color: #2C2A26; font-w"
-                        "eight: 600; border-bottom: 2px solid #4A6741; }\n"
+"QTabBar::tab:selected { color: #2C2A26"
+                        "; font-weight: 600; border-bottom: 2px solid #4A6741; }\n"
 "/* \u042f\u0432\u043d\u044b\u0435 \u0446\u0432\u0435\u0442\u0430 \u0442\u0435\u043a\u0441\u0442\u0430: \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u043d\u0435 \u0437\u0430\u0432\u0438\u0441\u0438\u0442 \u043e\u0442 \u0442\u0451\u043c\u043d\u043e\u0439 \u0442\u0435\u043c\u044b \u0441\u0438\u0441\u0442\u0435\u043c\u044b */\n"
 "QLabel, QCheckBox, QRadioButton { color: #2C2A26; }\n"
 "QLineEdit, QTextEdit, QTextBrowser, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QComboBox, QListWidget, QTableWidget { color: #2C2A26; }\n"
 "QComboBox QAbstractItemView, QListView, QCalendarWidget QAbstractItemView { background-color: #FFFFFF; color: #2C2A26; selection-background-color: #E8EDE4; selection-color: #2C2A26; }\n"
 "QTextBrowser { background: transparent; border: none; }\n"
 "QToolTip { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; }\n"
-"/* \u0421\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u044f, \u043a\u043e\u0442\u043e\u0440"
-                        "\u044b\u0435 \u043f\u0435\u0440\u0435\u043a\u043b\u044e\u0447\u0430\u0435\u0442 \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0447\u0435\u0440\u0435\u0437 \u0441\u0432\u043e\u0439\u0441\u0442\u0432\u0430 \u0432\u0438\u0434\u0436\u0435\u0442\u043e\u0432 */\n"
+"/* \u0421\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u044f, \u043a\u043e\u0442\u043e"
+                        "\u0440\u044b\u0435 \u043f\u0435\u0440\u0435\u043a\u043b\u044e\u0447\u0430\u0435\u0442 \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0447\u0435\u0440\u0435\u0437 \u0441\u0432\u043e\u0439\u0441\u0442\u0432\u0430 \u0432\u0438\u0434\u0436\u0435\u0442\u043e\u0432 */\n"
 "QLineEdit[error=\"true\"], QTextEdit[error=\"true\"], QPlainTextEdit[error=\"true\"], QComboBox[error=\"true\"], QSpinBox[error=\"true\"], QDoubleSpinBox[error=\"true\"], QDateEdit[error=\"true\"], QListWidget[error=\"true\"] { border: 1px solid #B54A3A; }\n"
 "#status_lb[online=\"true\"] { background-color: #4A6741; border-radius: 3px; }\n"
 "#status_lb[online=\"false\"] { background-color: #B5483A; border-radius: 3px; }\n"
+"/* \u0426\u0432\u0435\u0442\u0430 \u043a\u0430\u0440\u0442\u044b \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0430 */\n"
+"MapView { qproperty-mapBackground: #F4F1EA; qproperty-trackColor: #4A6741; qproperty-markerColor: #4A6741; qproperty-markerTextColor: #FFFFFF; qproperty-markerBorderColor: #FFFFFF; qproperty-po"
+                        "iColor: #8A857A; qproperty-noteColor: #6B6560; qproperty-noteBackground: #FFFFFF; }\n"
+"/* \u041f\u043e\u043b\u043e\u0441\u044b \u043f\u0440\u043e\u043a\u0440\u0443\u0442\u043a\u0438 */\n"
+"QScrollBar:vertical { background: #F5F0E8; width: 12px; margin: 0; border: none; }\n"
+"QScrollBar::handle:vertical { background: #D4CBBE; min-height: 28px; border-radius: 5px; margin: 2px; }\n"
+"QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; border: none; background: transparent; }\n"
+"QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }\n"
+"QScrollBar:horizontal { background: #F5F0E8; height: 12px; margin: 0; border: none; }\n"
+"QScrollBar::handle:horizontal { background: #D4CBBE; min-width: 28px; border-radius: 5px; margin: 2px; }\n"
+"QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; border: none; background: transparent; }\n"
+"QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }\n"
+"/* \u0422"
+                        "\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] #centralwidget { background-color: #1F1D1A; }\n"
+"QMainWindow[theme=\"dark\"] #headerFrame { background-color: #151412; }\n"
+"QMainWindow[theme=\"dark\"] #headerFrame QLabel { color: #F5F0E8; }\n"
+"QMainWindow[theme=\"dark\"] #logout_btn { color: #F5F0E8; }\n"
+"QMainWindow[theme=\"dark\"] #logout_btn:focus { border: 1px dashed #1F1D1A; }\n"
+"QMainWindow[theme=\"dark\"] #leftZone { background-color: #34312C; border-right: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] #rightZone { background-color: #2B2926; }\n"
+"QMainWindow[theme=\"dark\"] #pointsFrame, QMainWindow[theme=\"dark\"] #reviewsFrame, QMainWindow[theme=\"dark\"] #infoFrame { background-color: #2B2926; border: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] #mapFrame { background-color: #34312C; border: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] #mapFrame QLabel { background: #2B2926; border: 1px solid #4A453E; color: #A8A096; }\n"
+""
+                        "QMainWindow[theme=\"dark\"] #pointsFrame QLabel#lbl_points_title, QMainWindow[theme=\"dark\"] #reviewsFrame QLabel#lbl_reviews_title, QMainWindow[theme=\"dark\"] #rightZone QLabel#lbl_route_props, QMainWindow[theme=\"dark\"] #rightZone QLabel#lbl_route_desc_title { color: #A8A096; }\n"
+"QMainWindow[theme=\"dark\"] #point1Frame, QMainWindow[theme=\"dark\"] #point2Frame { background: #2B2926; border: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] #point1Frame QLabel#lbl_p1_name, QMainWindow[theme=\"dark\"] #point2Frame QLabel#lbl_p2_name { color: #ECE7DE; }\n"
+"QMainWindow[theme=\"dark\"] #point1Frame QLabel#lbl_p1_coords, QMainWindow[theme=\"dark\"] #point2Frame QLabel#lbl_p2_coords { color: #A8A096; }\n"
+"QMainWindow[theme=\"dark\"] #weatherFrame { background-color: #34312C; border: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] #weatherFrame QLabel#lbl_weather_title { color: #A8A096; }\n"
+"QMainWindow[theme=\"dark\"] #weatherFrame QLabel#lbl_temp { color: #ECE7DE; }\n"
+"QMainWindow[theme=\"dark\"]"
+                        " #weatherFrame QLabel#lbl_weather_desc { color: #ECE7DE; }\n"
+"QMainWindow[theme=\"dark\"] #weatherFrame QLabel#lbl_weather_cache { color: #A8A096; }\n"
+"QMainWindow[theme=\"dark\"] #reviewsFrame QLabel#lbl_stars { color: #C4A35A; }\n"
+"QMainWindow[theme=\"dark\"] #reviewItemLayout QLabel#lbl_review_text { color: #A8A096; }\n"
+"QMainWindow[theme=\"dark\"] #reviewItemLayout QLabel#lbl_review_author { color: #8C857B; }\n"
+"QMainWindow[theme=\"dark\"] #review_line { border-top: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] #rightZone QLabel#lbl_route_title { color: #ECE7DE; }\n"
+"QMainWindow[theme=\"dark\"] #rightZone QLabel#lbl_route_desc { color: #A8A096; }\n"
+"QMainWindow[theme=\"dark\"] #info_line { border-top: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] #actionBarFrame { background-color: #2B2926; border-top: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] #btn_back { color: #A8A096; }\n"
+"QMainWindow[theme=\"dark\"] #btn_back:hover { background: #1F1D1A; color: #ECE7DE; }\n"
+"QMainWindo"
+                        "w[theme=\"dark\"] #btn_back:pressed { background: #34312C; }\n"
+"QMainWindow[theme=\"dark\"] #btn_back:focus { border: 1px dashed #6E9462; }\n"
+"QMainWindow[theme=\"dark\"] #btn_edit, QMainWindow[theme=\"dark\"] #btn_export, QMainWindow[theme=\"dark\"] #btn_leave_review, QMainWindow[theme=\"dark\"] #btn_update_weather { background: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] #btn_edit:hover, QMainWindow[theme=\"dark\"] #btn_export:hover, QMainWindow[theme=\"dark\"] #btn_leave_review:hover, QMainWindow[theme=\"dark\"] #btn_update_weather:hover { background: #1F1D1A; border: 1px solid #6E9462; }\n"
+"QMainWindow[theme=\"dark\"] #btn_edit:pressed, QMainWindow[theme=\"dark\"] #btn_export:pressed, QMainWindow[theme=\"dark\"] #btn_leave_review:pressed, QMainWindow[theme=\"dark\"] #btn_update_weather:pressed { background: #34312C; }\n"
+"QMainWindow[theme=\"dark\"] #btn_edit:disabled, QMainWindow[theme=\"dark\"] #btn_export:disabled, QMainWindow[theme=\"dark\"] #btn_leave_revie"
+                        "w:disabled, QMainWindow[theme=\"dark\"] #btn_update_weather:disabled { background: #2B2926; color: #8C857B; border: 1px solid #3A3731; }\n"
+"QMainWindow[theme=\"dark\"] #btn_edit:focus, QMainWindow[theme=\"dark\"] #btn_export:focus, QMainWindow[theme=\"dark\"] #btn_leave_review:focus, QMainWindow[theme=\"dark\"] #btn_update_weather:focus { border: 1px dashed #6E9462; }\n"
+"QMainWindow[theme=\"dark\"] #btn_schedule { background: #55794A; color: #FFFFFF; }\n"
+"QMainWindow[theme=\"dark\"] #btn_schedule:hover { background: #4A6A3F; }\n"
+"QMainWindow[theme=\"dark\"] #btn_schedule:pressed { background: #3C5733; }\n"
+"QMainWindow[theme=\"dark\"] #btn_schedule:disabled { background: #3B4637; }\n"
+"QMainWindow[theme=\"dark\"] #btn_schedule:focus { border: 1px dashed #6E9462; }\n"
+"QMainWindow[theme=\"dark\"] #btn_delete { background: #2B2926; color: #E58476; border: 1px solid #D9695A; }\n"
+"QMainWindow[theme=\"dark\"] #btn_delete:hover { background: #3D2622; }\n"
+"QMainWindow[theme=\"dark\"] #btn_delete:pressed { backg"
+                        "round: #4A2E29; }\n"
+"QMainWindow[theme=\"dark\"] #btn_delete:disabled { background: #2B2926; color: #D4A39C; border: 1px solid #5A3630; }\n"
+"QMainWindow[theme=\"dark\"] #btn_delete:focus { border: 1px dashed #6E9462; }\n"
+"QMainWindow[theme=\"dark\"] QTabWidget::panel { background-color: #2B2926; }\n"
+"QMainWindow[theme=\"dark\"] QTabBar { background-color: #2B2926; }\n"
+"QMainWindow[theme=\"dark\"] QTabBar::tab { background-color: #2B2926; color: #A8A096; border-top: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] QTabBar::tab:hover { color: #ECE7DE; }\n"
+"QMainWindow[theme=\"dark\"] QTabBar::tab:selected { color: #ECE7DE; border-bottom: 2px solid #6E9462; }\n"
+"QMainWindow[theme=\"dark\"] QLabel, QMainWindow[theme=\"dark\"] QCheckBox, QMainWindow[theme=\"dark\"] QRadioButton { color: #ECE7DE; }\n"
+"QMainWindow[theme=\"dark\"] QLineEdit, QMainWindow[theme=\"dark\"] QTextEdit, QMainWindow[theme=\"dark\"] QTextBrowser, QMainWindow[theme=\"dark\"] QPlainTextEdit, QMainWindow[theme=\"dark\"] QSpinBox, QMai"
+                        "nWindow[theme=\"dark\"] QDoubleSpinBox, QMainWindow[theme=\"dark\"] QDateEdit, QMainWindow[theme=\"dark\"] QComboBox, QMainWindow[theme=\"dark\"] QListWidget, QMainWindow[theme=\"dark\"] QTableWidget { color: #ECE7DE; }\n"
+"QMainWindow[theme=\"dark\"] QComboBox QAbstractItemView, QMainWindow[theme=\"dark\"] QListView, QMainWindow[theme=\"dark\"] QCalendarWidget QAbstractItemView { background-color: #2B2926; color: #ECE7DE; selection-background-color: #34402F; selection-color: #ECE7DE; }\n"
+"QMainWindow[theme=\"dark\"] QToolTip { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] QLineEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QTextEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QPlainTextEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QComboBox[error=\"true\"], QMainWindow[theme=\"dark\"] QSpinBox[error=\"true\"], QMainWindow[theme=\"dark\"] QDoubleSpinBox[error=\"true\"], QMainWindow[theme=\"dark\"] QDateEdit[error=\"true\"], QMainWindow[theme=\""
+                        "dark\"] QListWidget[error=\"true\"] { border: 1px solid #D9695A; }\n"
+"QMainWindow[theme=\"dark\"] #status_lb[online=\"true\"] { background-color: #55794A; }\n"
+"QMainWindow[theme=\"dark\"] #status_lb[online=\"false\"] { background-color: #C55A4A; }\n"
+"QMainWindow[theme=\"dark\"] MapView { qproperty-mapBackground: #1A1917; qproperty-trackColor: #7FA872; qproperty-markerColor: #7FA872; qproperty-markerTextColor: #FFFFFF; qproperty-markerBorderColor: #FFFFFF; qproperty-poiColor: #9A9488; qproperty-noteColor: #A8A096; qproperty-noteBackground: #2B2926; }\n"
+"QMainWindow[theme=\"dark\"] QScrollBar:vertical { background: #1F1D1A; }\n"
+"QMainWindow[theme=\"dark\"] QScrollBar::handle:vertical { background: #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] QScrollBar:horizontal { background: #1F1D1A; }\n"
+"QMainWindow[theme=\"dark\"] QScrollBar::handle:horizontal { background: #4A453E; }\n"
 "")
         self.centralwidget = QWidget(mainWindow)
         self.centralwidget.setObjectName(u"centralwidget")
@@ -123,7 +208,8 @@ class Ui_mainWindow(object):
         self.logo.setObjectName(u"logo")
         self.logo.setMinimumSize(QSize(22, 22))
         self.logo.setMaximumSize(QSize(22, 22))
-        self.logo.setStyleSheet(u"QPushButton { background: transparent; margin-right: 12px; border: none; }")
+        self.logo.setStyleSheet(u"QPushButton { background: transparent; margin-right: 12px; border: none; }\n"
+"")
         icon = QIcon()
         icon.addFile(u":/login/icons/logo.png", QSize(), QIcon.Mode.Normal, QIcon.State.Off)
         self.logo.setIcon(icon)
@@ -133,13 +219,15 @@ class Ui_mainWindow(object):
 
         self.name = QLabel(self.headerFrame)
         self.name.setObjectName(u"name")
-        self.name.setStyleSheet(u"font-size: 13px; font-weight: bold; margin-right: 15px;")
+        self.name.setStyleSheet(u"font-size: 9.75pt; font-weight: bold; margin-right: 15px;\n"
+"")
 
         self.horizontalLayout.addWidget(self.name)
 
         self.name_chart = QLabel(self.headerFrame)
         self.name_chart.setObjectName(u"name_chart")
-        self.name_chart.setStyleSheet(u"font-size: 13px; margin-right: 10px;")
+        self.name_chart.setStyleSheet(u"font-size: 9.75pt; margin-right: 10px;\n"
+"")
 
         self.horizontalLayout.addWidget(self.name_chart)
 
@@ -151,13 +239,17 @@ class Ui_mainWindow(object):
         self.status_lb.setObjectName(u"status_lb")
         self.status_lb.setMinimumSize(QSize(7, 7))
         self.status_lb.setMaximumSize(QSize(7, 7))
-        self.status_lb.setStyleSheet(u"background-color: #4A6741; border-radius: 3px; border: none;")
+        self.status_lb.setStyleSheet(u"QLabel#status_lb { background-color: #4A6741; border-radius: 3px; border: none; }\n"
+"/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
+"QMainWindow[theme=\"dark\"] QLabel#status_lb { background-color: #55794A; }\n"
+"")
 
         self.horizontalLayout.addWidget(self.status_lb)
 
         self.role_lb = QLabel(self.headerFrame)
         self.role_lb.setObjectName(u"role_lb")
-        self.role_lb.setStyleSheet(u"font-size: 12px; margin-right: 15px;")
+        self.role_lb.setStyleSheet(u"font-size: 9pt; margin-right: 15px;\n"
+"")
 
         self.horizontalLayout.addWidget(self.role_lb)
 
@@ -393,10 +485,13 @@ class Ui_mainWindow(object):
         self.mapFrame.setSizePolicy(sizePolicy3)
         self.mapLayout = QVBoxLayout(self.mapFrame)
         self.mapLayout.setObjectName(u"mapLayout")
-        self.lbl_map_placeholder = QLabel(self.mapFrame)
-        self.lbl_map_placeholder.setObjectName(u"lbl_map_placeholder")
+        self.map_view = QWidget(self.mapFrame)
+        self.map_view.setObjectName(u"map_view")
+        sizePolicy2.setHeightForWidth(self.map_view.sizePolicy().hasHeightForWidth())
+        self.map_view.setSizePolicy(sizePolicy2)
+        self.map_view.setMinimumSize(QSize(240, 180))
 
-        self.mapLayout.addWidget(self.lbl_map_placeholder, 0, Qt.AlignmentFlag.AlignCenter)
+        self.mapLayout.addWidget(self.map_view)
 
 
         self.rightZoneLayout.addWidget(self.mapFrame)
@@ -421,7 +516,8 @@ class Ui_mainWindow(object):
 
         self.lbl_route_desc_title = QLabel(self.infoFrame)
         self.lbl_route_desc_title.setObjectName(u"lbl_route_desc_title")
-        self.lbl_route_desc_title.setStyleSheet(u"margin-top: 4px;")
+        self.lbl_route_desc_title.setStyleSheet(u"margin-top: 4px;\n"
+"")
 
         self.infoLayout.addWidget(self.lbl_route_desc_title)
 
@@ -436,9 +532,23 @@ class Ui_mainWindow(object):
         sizePolicy2.setHeightForWidth(self.lbl_route_desc.sizePolicy().hasHeightForWidth())
         self.lbl_route_desc.setSizePolicy(sizePolicy2)
         self.lbl_route_desc.setOpenExternalLinks(True)
-        self.lbl_route_desc.setMinimumSize(QSize(0, 60))
+        self.lbl_route_desc.setMinimumSize(QSize(0, 140))
 
         self.infoLayout.addWidget(self.lbl_route_desc)
+
+        self.list_photos = QListWidget(self.infoFrame)
+        self.list_photos.setObjectName(u"list_photos")
+        self.list_photos.setViewMode(QListView.ViewMode.IconMode)
+        self.list_photos.setResizeMode(QListView.ResizeMode.Adjust)
+        self.list_photos.setMovement(QListView.Movement.Static)
+        self.list_photos.setWordWrap(True)
+        self.list_photos.setIconSize(QSize(96, 64))
+        self.list_photos.setGridSize(QSize(116, 104))
+        self.list_photos.setMaximumSize(QSize(16777215, 112))
+        self.list_photos.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list_photos.setFrameShape(QFrame.Shape.NoFrame)
+
+        self.infoLayout.addWidget(self.list_photos)
 
         self.info_bottom_spacer = QSpacerItem(20, 40, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
 
@@ -566,7 +676,6 @@ class Ui_mainWindow(object):
         self.lbl_stars.setText(QCoreApplication.translate("mainWindow", u"\u2605\u2605\u2605\u2605\u2606", None))
         self.btn_leave_review.setText(QCoreApplication.translate("mainWindow", u"\u041e\u0441\u0442\u0430\u0432\u0438\u0442\u044c \u043e\u0442\u0437\u044b\u0432", None))
         self.lbl_review_author.setText(QCoreApplication.translate("mainWindow", u"\u0418\u0432\u0430\u043d \u0418. \u2022 12.05.2024", None))
-        self.lbl_map_placeholder.setText(QCoreApplication.translate("mainWindow", u"\u041a\u0430\u0440\u0442\u0430 \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0430", None))
         self.lbl_route_title.setText(QCoreApplication.translate("mainWindow", u"\u0421\u0432\u0435\u0434\u0435\u043d\u0438\u044f \u043e \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0435", None))
         self.lbl_route_props.setText(QCoreApplication.translate("mainWindow", u"\u0422\u0438\u043f \u00b7 \u041f\u0440\u043e\u0442\u044f\u0436\u0451\u043d\u043d\u043e\u0441\u0442\u044c \u00b7 \u0412\u0440\u0435\u043c\u044f \u00b7 \u0420\u0435\u0433\u0438\u043e\u043d", None))
         self.lbl_route_desc_title.setText(QCoreApplication.translate("mainWindow", u"\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435", None))

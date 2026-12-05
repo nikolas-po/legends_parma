@@ -20,31 +20,31 @@
    <string notr="true">#centralwidget { background-color: #F5F0E8; }
 #headerFrame { background-color: #2C2A26; border: none; }
 #headerFrame QLabel { color: #F5F0E8; }
-#logout_btn { background-color: transparent; color: #F5F0E8; border: 1px solid rgba(255, 255, 255, 0.25); padding: 3px 10px; font-size: 12px; border-radius: 4px; }
+#logout_btn { background-color: transparent; color: #F5F0E8; border: 1px solid rgba(255, 255, 255, 0.25); padding: 3px 10px; font-size: 9pt; border-radius: 4px; }
 #logout_btn:hover { background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.4); }
 #logout_btn:pressed { background-color: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.5); }
 #logout_btn:focus { border: 1px dashed #F5F0E8; }
 
 #modalFrame { background-color: #FFFFFF; border: 1px solid #D4CBBE; border-radius: 4px; }
-#lbl_modal_title { font-size: 16px; font-weight: 600; color: #2C2A26; }
-#lbl_rating_field, #lbl_review_field { font-size: 12px; color: #6B6560; }
+#lbl_modal_title { font-size: 12pt; font-weight: 600; color: #2C2A26; }
+#lbl_rating_field, #lbl_review_field { font-size: 9pt; color: #6B6560; }
 
 QLineEdit, QTextEdit, QComboBox {
-    padding: 10px 12px; font-size: 14px; border-radius: 4px; border: 1px solid #D4CBBE; background-color: #FFFFFF; color: #2C2A26;
+    padding: 10px 12px; font-size: 10.5pt; border-radius: 4px; border: 1px solid #D4CBBE; background-color: #FFFFFF; color: #2C2A26;
 }
 QLineEdit:hover, QTextEdit:hover, QComboBox:hover { border: 1px solid #B8AE9E; }
 QLineEdit:focus, QTextEdit:focus, QComboBox:focus { border: 1px solid #4A6741; }
-QLineEdit[error="true"], QTextEdit[error="true"], QComboBox[error="true"] { border: 1px solid #B54A3A; }
+QLineEdit[error=&quot;true&quot;], QTextEdit[error=&quot;true&quot;], QComboBox[error=&quot;true&quot;] { border: 1px solid #B54A3A; }
 QLineEdit:disabled, QTextEdit:disabled, QComboBox:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }
 QComboBox QAbstractItemView { background-color: #FFFFFF; border: 1px solid #D4CBBE; selection-background-color: #E8EDE4; selection-color: #2C2A26; }
 
-#btn_publish { background-color: #4A6741; color: #FFFFFF; border: none; padding: 11px 16px; font-size: 14px; font-weight: 600; border-radius: 4px; }
+#btn_publish { background-color: #4A6741; color: #FFFFFF; border: none; padding: 11px 16px; font-size: 10.5pt; font-weight: 600; border-radius: 4px; }
 #btn_publish:hover { background-color: #3D5636; }
 #btn_publish:pressed { background-color: #334A2E; }
 #btn_publish:disabled { background-color: #A8B5A0; }
 #btn_publish:focus { border: 1px dashed #4A6741; }
 
-#btn_cancel { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; padding: 11px 16px; font-size: 14px; font-weight: 600; border-radius: 4px; }
+#btn_cancel { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; padding: 11px 16px; font-size: 10.5pt; font-weight: 600; border-radius: 4px; }
 #btn_cancel:hover { background-color: #F5F0E8; border: 1px solid #4A6741; }
 #btn_cancel:pressed { background-color: #EDE6D9; }
 #btn_cancel:disabled { background-color: #FFFFFF; color: #A39E94; border: 1px solid #E5DFD4; }
@@ -52,7 +52,7 @@ QComboBox QAbstractItemView { background-color: #FFFFFF; border: 1px solid #D4CB
 
 QTabWidget::panel { border: none; background-color: #FFFFFF; }
 QTabBar { background-color: #FFFFFF; border: none; qproperty-drawBase: 0; qproperty-expanding: true; }
-QTabBar::tab { height: 40px; background-color: #FFFFFF; color: #6B6560; font-size: 12px; font-weight: normal; padding: 0px 30px; border: none; border-bottom: 2px solid transparent; border-top: 1px solid #D4CBBE; text-align: center; }
+QTabBar::tab { height: 40px; background-color: #FFFFFF; color: #6B6560; font-size: 9pt; font-weight: normal; padding: 0px 30px; border: none; border-bottom: 2px solid transparent; border-top: 1px solid #D4CBBE; text-align: center; }
 QTabBar::tab:hover { color: #2C2A26; }
 QTabBar::tab:selected { color: #2C2A26; font-weight: 600; border-bottom: 2px solid #4A6741; }
 /* Явные цвета текста: приложение не зависит от тёмной темы системы */
@@ -62,9 +62,59 @@ QComboBox QAbstractItemView, QListView, QCalendarWidget QAbstractItemView { back
 QTextBrowser { background: transparent; border: none; }
 QToolTip { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; }
 /* Состояния, которые переключает приложение через свойства виджетов */
-QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], QComboBox[error="true"], QSpinBox[error="true"], QDoubleSpinBox[error="true"], QDateEdit[error="true"], QListWidget[error="true"] { border: 1px solid #B54A3A; }
-#status_lb[online="true"] { background-color: #4A6741; border-radius: 3px; }
-#status_lb[online="false"] { background-color: #B5483A; border-radius: 3px; }
+QLineEdit[error=&quot;true&quot;], QTextEdit[error=&quot;true&quot;], QPlainTextEdit[error=&quot;true&quot;], QComboBox[error=&quot;true&quot;], QSpinBox[error=&quot;true&quot;], QDoubleSpinBox[error=&quot;true&quot;], QDateEdit[error=&quot;true&quot;], QListWidget[error=&quot;true&quot;] { border: 1px solid #B54A3A; }
+#status_lb[online=&quot;true&quot;] { background-color: #4A6741; border-radius: 3px; }
+#status_lb[online=&quot;false&quot;] { background-color: #B5483A; border-radius: 3px; }
+/* Полосы прокрутки */
+QScrollBar:vertical { background: #F5F0E8; width: 12px; margin: 0; border: none; }
+QScrollBar::handle:vertical { background: #D4CBBE; min-height: 28px; border-radius: 5px; margin: 2px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; border: none; background: transparent; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QScrollBar:horizontal { background: #F5F0E8; height: 12px; margin: 0; border: none; }
+QScrollBar::handle:horizontal { background: #D4CBBE; min-width: 28px; border-radius: 5px; margin: 2px; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; border: none; background: transparent; }
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] #centralwidget { background-color: #1F1D1A; }
+QMainWindow[theme=&quot;dark&quot;] #headerFrame { background-color: #151412; }
+QMainWindow[theme=&quot;dark&quot;] #headerFrame QLabel { color: #F5F0E8; }
+QMainWindow[theme=&quot;dark&quot;] #logout_btn { color: #F5F0E8; }
+QMainWindow[theme=&quot;dark&quot;] #logout_btn:focus { border: 1px dashed #1F1D1A; }
+QMainWindow[theme=&quot;dark&quot;] #modalFrame { background-color: #2B2926; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] #lbl_modal_title { color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] #lbl_rating_field, QMainWindow[theme=&quot;dark&quot;] #lbl_review_field { color: #A8A096; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit, QMainWindow[theme=&quot;dark&quot;] QTextEdit, QMainWindow[theme=&quot;dark&quot;] QComboBox { border: 1px solid #4A453E; background-color: #2B2926; color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:hover, QMainWindow[theme=&quot;dark&quot;] QTextEdit:hover, QMainWindow[theme=&quot;dark&quot;] QComboBox:hover { border: 1px solid #5A5348; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:focus, QMainWindow[theme=&quot;dark&quot;] QTextEdit:focus, QMainWindow[theme=&quot;dark&quot;] QComboBox:focus { border: 1px solid #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QTextEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QComboBox[error=&quot;true&quot;] { border: 1px solid #D9695A; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:disabled, QMainWindow[theme=&quot;dark&quot;] QTextEdit:disabled, QMainWindow[theme=&quot;dark&quot;] QComboBox:disabled { border: 1px dashed #4A453E; color: #8C857B; background-color: #1F1D1A; }
+QMainWindow[theme=&quot;dark&quot;] QComboBox QAbstractItemView { background-color: #2B2926; border: 1px solid #4A453E; selection-background-color: #34402F; selection-color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] #btn_publish { background-color: #55794A; color: #FFFFFF; }
+QMainWindow[theme=&quot;dark&quot;] #btn_publish:hover { background-color: #4A6A3F; }
+QMainWindow[theme=&quot;dark&quot;] #btn_publish:pressed { background-color: #3C5733; }
+QMainWindow[theme=&quot;dark&quot;] #btn_publish:disabled { background-color: #3B4637; }
+QMainWindow[theme=&quot;dark&quot;] #btn_publish:focus { border: 1px dashed #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] #btn_cancel { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] #btn_cancel:hover { background-color: #1F1D1A; border: 1px solid #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] #btn_cancel:pressed { background-color: #34312C; }
+QMainWindow[theme=&quot;dark&quot;] #btn_cancel:disabled { background-color: #2B2926; color: #8C857B; border: 1px solid #3A3731; }
+QMainWindow[theme=&quot;dark&quot;] #btn_cancel:focus { border: 1px dashed #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] QTabWidget::panel { background-color: #2B2926; }
+QMainWindow[theme=&quot;dark&quot;] QTabBar { background-color: #2B2926; }
+QMainWindow[theme=&quot;dark&quot;] QTabBar::tab { background-color: #2B2926; color: #A8A096; border-top: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] QTabBar::tab:hover { color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] QTabBar::tab:selected { color: #ECE7DE; border-bottom: 2px solid #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] QLabel, QMainWindow[theme=&quot;dark&quot;] QCheckBox, QMainWindow[theme=&quot;dark&quot;] QRadioButton { color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit, QMainWindow[theme=&quot;dark&quot;] QTextEdit, QMainWindow[theme=&quot;dark&quot;] QTextBrowser, QMainWindow[theme=&quot;dark&quot;] QPlainTextEdit, QMainWindow[theme=&quot;dark&quot;] QSpinBox, QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox, QMainWindow[theme=&quot;dark&quot;] QDateEdit, QMainWindow[theme=&quot;dark&quot;] QComboBox, QMainWindow[theme=&quot;dark&quot;] QListWidget, QMainWindow[theme=&quot;dark&quot;] QTableWidget { color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] QComboBox QAbstractItemView, QMainWindow[theme=&quot;dark&quot;] QListView, QMainWindow[theme=&quot;dark&quot;] QCalendarWidget QAbstractItemView { background-color: #2B2926; color: #ECE7DE; selection-background-color: #34402F; selection-color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] QToolTip { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QTextEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QPlainTextEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QComboBox[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QSpinBox[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QDateEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QListWidget[error=&quot;true&quot;] { border: 1px solid #D9695A; }
+QMainWindow[theme=&quot;dark&quot;] #status_lb[online=&quot;true&quot;] { background-color: #55794A; }
+QMainWindow[theme=&quot;dark&quot;] #status_lb[online=&quot;false&quot;] { background-color: #C55A4A; }
+QMainWindow[theme=&quot;dark&quot;] QScrollBar:vertical { background: #1F1D1A; }
+QMainWindow[theme=&quot;dark&quot;] QScrollBar::handle:vertical { background: #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] QScrollBar:horizontal { background: #1F1D1A; }
+QMainWindow[theme=&quot;dark&quot;] QScrollBar::handle:horizontal { background: #4A453E; }
 </string>
   </property>
   <widget class="QWidget" name="centralwidget">
@@ -88,7 +138,8 @@ QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], 
         <widget class="QPushButton" name="logo">
          <property name="minimumSize"><size><width>22</width><height>22</height></size></property>
          <property name="maximumSize"><size><width>22</width><height>22</height></size></property>
-         <property name="styleSheet"><string notr="true">QPushButton { background: transparent; margin-right: 12px; border: none; }</string></property>
+         <property name="styleSheet"><string notr="true">QPushButton { background: transparent; margin-right: 12px; border: none; }
+</string></property>
          <property name="text"><string/></property>
          <property name="icon">
           <iconset resource="../qrc/login_res.qrc">
@@ -99,13 +150,15 @@ QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], 
        </item>
        <item>
         <widget class="QLabel" name="name">
-         <property name="styleSheet"><string notr="true">font-size: 13px; font-weight: bold; margin-right: 15px;</string></property>
+         <property name="styleSheet"><string notr="true">font-size: 9.75pt; font-weight: bold; margin-right: 15px;
+</string></property>
          <property name="text"><string>Легенды Пармы</string></property>
         </widget>
        </item>
        <item>
         <widget class="QLabel" name="name_chart">
-         <property name="styleSheet"><string notr="true">font-size: 13px; margin-right: 10px;</string></property>
+         <property name="styleSheet"><string notr="true">font-size: 9.75pt; margin-right: 10px;
+</string></property>
          <property name="text"><string>Добавление отзыва</string></property>
         </widget>
        </item>
@@ -119,13 +172,17 @@ QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], 
         <widget class="QLabel" name="status_lb">
          <property name="minimumSize"><size><width>7</width><height>7</height></size></property>
          <property name="maximumSize"><size><width>7</width><height>7</height></size></property>
-         <property name="styleSheet"><string notr="true">background-color: #4A6741; border-radius: 3px; border: none;</string></property>
+         <property name="styleSheet"><string notr="true">QLabel#status_lb { background-color: #4A6741; border-radius: 3px; border: none; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QLabel#status_lb { background-color: #55794A; }
+</string></property>
          <property name="text"><string/></property>
         </widget>
        </item>
        <item>
         <widget class="QLabel" name="role_lb">
-         <property name="styleSheet"><string notr="true">font-size: 12px; margin-right: 15px;</string></property>
+         <property name="styleSheet"><string notr="true">font-size: 9pt; margin-right: 15px;
+</string></property>
          <property name="text"><string>Администратор</string></property>
         </widget>
        </item>

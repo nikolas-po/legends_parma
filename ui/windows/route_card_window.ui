@@ -20,7 +20,7 @@
    <string notr="true">#centralwidget { background-color: #F5F0E8; }
 #headerFrame { background-color: #2C2A26; border-bottom: 1px solid rgba(255,255,255,0.2); }
 #headerFrame QLabel { color: #F5F0E8; border: none; }
-#logout_btn { background-color: transparent; color: #F5F0E8; border: 1px solid rgba(255, 255, 255, 0.25); padding: 3px 10px; font-size: 12px; border-radius: 4px; }
+#logout_btn { background-color: transparent; color: #F5F0E8; border: 1px solid rgba(255, 255, 255, 0.25); padding: 3px 10px; font-size: 9pt; border-radius: 4px; }
 #logout_btn:hover { background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.4); }
 #logout_btn:pressed { background-color: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.5); }
 #logout_btn:focus { border: 1px dashed #F5F0E8; }
@@ -30,45 +30,45 @@
 #rightZone QLabel { border: none; background: transparent; }
 #pointsFrame, #reviewsFrame, #infoFrame { background-color: #FFFFFF; border: 1px solid #D4CBBE; }
 #mapFrame { background-color: #EDE6D9; border: 1px solid #D4CBBE; }
-#mapFrame QLabel { background: #FFFFFF; border: 1px solid #D4CBBE; color: #6B6560; font-size: 11px; padding: 4px 8px; }
-#pointsFrame QLabel#lbl_points_title, #reviewsFrame QLabel#lbl_reviews_title, #rightZone QLabel#lbl_route_props, #rightZone QLabel#lbl_route_desc_title { font-size: 11px; color: #6B6560; }
+#mapFrame QLabel { background: #FFFFFF; border: 1px solid #D4CBBE; color: #6B6560; font-size: 8.25pt; padding: 4px 8px; }
+#pointsFrame QLabel#lbl_points_title, #reviewsFrame QLabel#lbl_reviews_title, #rightZone QLabel#lbl_route_props, #rightZone QLabel#lbl_route_desc_title { font-size: 8.25pt; color: #6B6560; }
 #point1Frame, #point2Frame { background: #FFFFFF; border: 1px solid #D4CBBE; }
 #point1Frame QLabel, #point2Frame QLabel { border: none; }
-#point1Frame QLabel#lbl_p1_name, #point2Frame QLabel#lbl_p2_name { font-size: 12px; font-weight: 600; color: #2C2A26; }
-#point1Frame QLabel#lbl_p1_coords, #point2Frame QLabel#lbl_p2_coords { font-size: 11px; font-family: monospace; color: #6B6560; }
+#point1Frame QLabel#lbl_p1_name, #point2Frame QLabel#lbl_p2_name { font-size: 9pt; font-weight: 600; color: #2C2A26; }
+#point1Frame QLabel#lbl_p1_coords, #point2Frame QLabel#lbl_p2_coords { font-size: 8.25pt; font-family: monospace; color: #6B6560; }
 #weatherFrame { background-color: #EDE6D9; border: 1px solid #D4CBBE; }
 #weatherFrame QLabel { border: none; }
-#weatherFrame QLabel#lbl_weather_title { font-size: 11px; color: #6B6560; }
-#weatherFrame QLabel#lbl_temp { font-size: 24px; font-weight: 600; color: #2C2A26; }
-#weatherFrame QLabel#lbl_weather_desc { font-size: 13px; font-weight: 600; color: #2C2A26; }
-#weatherFrame QLabel#lbl_weather_cache { font-size: 11px; color: #6B6560; }
-#reviewsFrame QLabel#lbl_stars { font-size: 12px; color: #C4A35A; }
-#reviewItemLayout QLabel#lbl_review_text { font-size: 12px; color: #6B6560; }
-#reviewItemLayout QLabel#lbl_review_author { font-size: 11px; color: #A39E94; }
+#weatherFrame QLabel#lbl_weather_title { font-size: 8.25pt; color: #6B6560; }
+#weatherFrame QLabel#lbl_temp { font-size: 18pt; font-weight: 600; color: #2C2A26; }
+#weatherFrame QLabel#lbl_weather_desc { font-size: 9.75pt; font-weight: 600; color: #2C2A26; }
+#weatherFrame QLabel#lbl_weather_cache { font-size: 8.25pt; color: #6B6560; }
+#reviewsFrame QLabel#lbl_stars { font-size: 9pt; color: #C4A35A; }
+#reviewItemLayout QLabel#lbl_review_text { font-size: 9pt; color: #6B6560; }
+#reviewItemLayout QLabel#lbl_review_author { font-size: 8.25pt; color: #A39E94; }
 #review_line { border: none; border-top: 1px solid #D4CBBE; max-height: 1px; }
-#rightZone QLabel#lbl_route_title { font-size: 15px; font-weight: 600; color: #2C2A26; }
-#rightZone QLabel#lbl_route_desc { font-size: 12px; color: #6B6560; }
+#rightZone QLabel#lbl_route_title { font-size: 11.25pt; font-weight: 600; color: #2C2A26; }
+#rightZone QLabel#lbl_route_desc { font-size: 9pt; color: #6B6560; }
 #info_line { border: none; border-top: 1px solid #D4CBBE; max-height: 1px; }
 
 #actionBarFrame { background-color: #FFFFFF; border-top: 1px solid #D4CBBE; }
-#btn_back { padding: 3px 9px; font-size: 12px; color: #6B6560; background: transparent; border: none; }
+#btn_back { padding: 3px 9px; font-size: 9pt; color: #6B6560; background: transparent; border: none; }
 #btn_back:hover { background: #F5F0E8; color: #2C2A26; }
 #btn_back:pressed { background: #EDE6D9; }
 #btn_back:focus { border: 1px dashed #4A6741; }
 
-#btn_edit, #btn_export, #btn_leave_review, #btn_update_weather { background: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; padding: 3px 9px; font-size: 12px; border-radius: 4px; }
+#btn_edit, #btn_export, #btn_leave_review, #btn_update_weather { background: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; padding: 3px 9px; font-size: 9pt; border-radius: 4px; }
 #btn_edit:hover, #btn_export:hover, #btn_leave_review:hover, #btn_update_weather:hover { background: #F5F0E8; border: 1px solid #4A6741; }
 #btn_edit:pressed, #btn_export:pressed, #btn_leave_review:pressed, #btn_update_weather:pressed { background: #EDE6D9; }
 #btn_edit:disabled, #btn_export:disabled, #btn_leave_review:disabled, #btn_update_weather:disabled { background: #FFFFFF; color: #A39E94; border: 1px solid #E5DFD4; }
 #btn_edit:focus, #btn_export:focus, #btn_leave_review:focus, #btn_update_weather:focus { border: 1px dashed #4A6741; }
 
-#btn_schedule { background: #4A6741; color: #FFFFFF; border: none; padding: 3px 9px; font-size: 12px; border-radius: 4px; }
+#btn_schedule { background: #4A6741; color: #FFFFFF; border: none; padding: 3px 9px; font-size: 9pt; border-radius: 4px; }
 #btn_schedule:hover { background: #3D5636; }
 #btn_schedule:pressed { background: #334A2E; }
 #btn_schedule:disabled { background: #A8B5A0; }
 #btn_schedule:focus { border: 1px dashed #4A6741; }
 
-#btn_delete { background: #FFFFFF; color: #B54A3A; border: 1px solid #B54A3A; padding: 3px 9px; font-size: 12px; border-radius: 4px; }
+#btn_delete { background: #FFFFFF; color: #B54A3A; border: 1px solid #B54A3A; padding: 3px 9px; font-size: 9pt; border-radius: 4px; }
 #btn_delete:hover { background: #F5E8E6; }
 #btn_delete:pressed { background: #EBD5D1; }
 #btn_delete:disabled { background: #FFFFFF; color: #D4A39C; border: 1px solid #E5C4BF; }
@@ -76,7 +76,7 @@
 
 QTabWidget::panel { border: none; background-color: #FFFFFF; }
 QTabBar { background-color: #FFFFFF; border: none; qproperty-drawBase: 0; qproperty-expanding: true; }
-QTabBar::tab { height: 40px; background-color: #FFFFFF; color: #6B6560; font-size: 12px; font-weight: normal; padding: 0px 30px; border: none; border-bottom: 2px solid transparent; border-top: 1px solid #D4CBBE; text-align: center; }
+QTabBar::tab { height: 40px; background-color: #FFFFFF; color: #6B6560; font-size: 9pt; font-weight: normal; padding: 0px 30px; border: none; border-bottom: 2px solid transparent; border-top: 1px solid #D4CBBE; text-align: center; }
 QTabBar::tab:hover { color: #2C2A26; }
 QTabBar::tab:selected { color: #2C2A26; font-weight: 600; border-bottom: 2px solid #4A6741; }
 /* Явные цвета текста: приложение не зависит от тёмной темы системы */
@@ -86,9 +86,84 @@ QComboBox QAbstractItemView, QListView, QCalendarWidget QAbstractItemView { back
 QTextBrowser { background: transparent; border: none; }
 QToolTip { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; }
 /* Состояния, которые переключает приложение через свойства виджетов */
-QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], QComboBox[error="true"], QSpinBox[error="true"], QDoubleSpinBox[error="true"], QDateEdit[error="true"], QListWidget[error="true"] { border: 1px solid #B54A3A; }
-#status_lb[online="true"] { background-color: #4A6741; border-radius: 3px; }
-#status_lb[online="false"] { background-color: #B5483A; border-radius: 3px; }
+QLineEdit[error=&quot;true&quot;], QTextEdit[error=&quot;true&quot;], QPlainTextEdit[error=&quot;true&quot;], QComboBox[error=&quot;true&quot;], QSpinBox[error=&quot;true&quot;], QDoubleSpinBox[error=&quot;true&quot;], QDateEdit[error=&quot;true&quot;], QListWidget[error=&quot;true&quot;] { border: 1px solid #B54A3A; }
+#status_lb[online=&quot;true&quot;] { background-color: #4A6741; border-radius: 3px; }
+#status_lb[online=&quot;false&quot;] { background-color: #B5483A; border-radius: 3px; }
+/* Цвета карты маршрута */
+MapView { qproperty-mapBackground: #F4F1EA; qproperty-trackColor: #4A6741; qproperty-markerColor: #4A6741; qproperty-markerTextColor: #FFFFFF; qproperty-markerBorderColor: #FFFFFF; qproperty-poiColor: #8A857A; qproperty-noteColor: #6B6560; qproperty-noteBackground: #FFFFFF; }
+/* Полосы прокрутки */
+QScrollBar:vertical { background: #F5F0E8; width: 12px; margin: 0; border: none; }
+QScrollBar::handle:vertical { background: #D4CBBE; min-height: 28px; border-radius: 5px; margin: 2px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; border: none; background: transparent; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QScrollBar:horizontal { background: #F5F0E8; height: 12px; margin: 0; border: none; }
+QScrollBar::handle:horizontal { background: #D4CBBE; min-width: 28px; border-radius: 5px; margin: 2px; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; border: none; background: transparent; }
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] #centralwidget { background-color: #1F1D1A; }
+QMainWindow[theme=&quot;dark&quot;] #headerFrame { background-color: #151412; }
+QMainWindow[theme=&quot;dark&quot;] #headerFrame QLabel { color: #F5F0E8; }
+QMainWindow[theme=&quot;dark&quot;] #logout_btn { color: #F5F0E8; }
+QMainWindow[theme=&quot;dark&quot;] #logout_btn:focus { border: 1px dashed #1F1D1A; }
+QMainWindow[theme=&quot;dark&quot;] #leftZone { background-color: #34312C; border-right: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] #rightZone { background-color: #2B2926; }
+QMainWindow[theme=&quot;dark&quot;] #pointsFrame, QMainWindow[theme=&quot;dark&quot;] #reviewsFrame, QMainWindow[theme=&quot;dark&quot;] #infoFrame { background-color: #2B2926; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] #mapFrame { background-color: #34312C; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] #mapFrame QLabel { background: #2B2926; border: 1px solid #4A453E; color: #A8A096; }
+QMainWindow[theme=&quot;dark&quot;] #pointsFrame QLabel#lbl_points_title, QMainWindow[theme=&quot;dark&quot;] #reviewsFrame QLabel#lbl_reviews_title, QMainWindow[theme=&quot;dark&quot;] #rightZone QLabel#lbl_route_props, QMainWindow[theme=&quot;dark&quot;] #rightZone QLabel#lbl_route_desc_title { color: #A8A096; }
+QMainWindow[theme=&quot;dark&quot;] #point1Frame, QMainWindow[theme=&quot;dark&quot;] #point2Frame { background: #2B2926; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] #point1Frame QLabel#lbl_p1_name, QMainWindow[theme=&quot;dark&quot;] #point2Frame QLabel#lbl_p2_name { color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] #point1Frame QLabel#lbl_p1_coords, QMainWindow[theme=&quot;dark&quot;] #point2Frame QLabel#lbl_p2_coords { color: #A8A096; }
+QMainWindow[theme=&quot;dark&quot;] #weatherFrame { background-color: #34312C; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] #weatherFrame QLabel#lbl_weather_title { color: #A8A096; }
+QMainWindow[theme=&quot;dark&quot;] #weatherFrame QLabel#lbl_temp { color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] #weatherFrame QLabel#lbl_weather_desc { color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] #weatherFrame QLabel#lbl_weather_cache { color: #A8A096; }
+QMainWindow[theme=&quot;dark&quot;] #reviewsFrame QLabel#lbl_stars { color: #C4A35A; }
+QMainWindow[theme=&quot;dark&quot;] #reviewItemLayout QLabel#lbl_review_text { color: #A8A096; }
+QMainWindow[theme=&quot;dark&quot;] #reviewItemLayout QLabel#lbl_review_author { color: #8C857B; }
+QMainWindow[theme=&quot;dark&quot;] #review_line { border-top: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] #rightZone QLabel#lbl_route_title { color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] #rightZone QLabel#lbl_route_desc { color: #A8A096; }
+QMainWindow[theme=&quot;dark&quot;] #info_line { border-top: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] #actionBarFrame { background-color: #2B2926; border-top: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] #btn_back { color: #A8A096; }
+QMainWindow[theme=&quot;dark&quot;] #btn_back:hover { background: #1F1D1A; color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] #btn_back:pressed { background: #34312C; }
+QMainWindow[theme=&quot;dark&quot;] #btn_back:focus { border: 1px dashed #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] #btn_edit, QMainWindow[theme=&quot;dark&quot;] #btn_export, QMainWindow[theme=&quot;dark&quot;] #btn_leave_review, QMainWindow[theme=&quot;dark&quot;] #btn_update_weather { background: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] #btn_edit:hover, QMainWindow[theme=&quot;dark&quot;] #btn_export:hover, QMainWindow[theme=&quot;dark&quot;] #btn_leave_review:hover, QMainWindow[theme=&quot;dark&quot;] #btn_update_weather:hover { background: #1F1D1A; border: 1px solid #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] #btn_edit:pressed, QMainWindow[theme=&quot;dark&quot;] #btn_export:pressed, QMainWindow[theme=&quot;dark&quot;] #btn_leave_review:pressed, QMainWindow[theme=&quot;dark&quot;] #btn_update_weather:pressed { background: #34312C; }
+QMainWindow[theme=&quot;dark&quot;] #btn_edit:disabled, QMainWindow[theme=&quot;dark&quot;] #btn_export:disabled, QMainWindow[theme=&quot;dark&quot;] #btn_leave_review:disabled, QMainWindow[theme=&quot;dark&quot;] #btn_update_weather:disabled { background: #2B2926; color: #8C857B; border: 1px solid #3A3731; }
+QMainWindow[theme=&quot;dark&quot;] #btn_edit:focus, QMainWindow[theme=&quot;dark&quot;] #btn_export:focus, QMainWindow[theme=&quot;dark&quot;] #btn_leave_review:focus, QMainWindow[theme=&quot;dark&quot;] #btn_update_weather:focus { border: 1px dashed #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] #btn_schedule { background: #55794A; color: #FFFFFF; }
+QMainWindow[theme=&quot;dark&quot;] #btn_schedule:hover { background: #4A6A3F; }
+QMainWindow[theme=&quot;dark&quot;] #btn_schedule:pressed { background: #3C5733; }
+QMainWindow[theme=&quot;dark&quot;] #btn_schedule:disabled { background: #3B4637; }
+QMainWindow[theme=&quot;dark&quot;] #btn_schedule:focus { border: 1px dashed #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] #btn_delete { background: #2B2926; color: #E58476; border: 1px solid #D9695A; }
+QMainWindow[theme=&quot;dark&quot;] #btn_delete:hover { background: #3D2622; }
+QMainWindow[theme=&quot;dark&quot;] #btn_delete:pressed { background: #4A2E29; }
+QMainWindow[theme=&quot;dark&quot;] #btn_delete:disabled { background: #2B2926; color: #D4A39C; border: 1px solid #5A3630; }
+QMainWindow[theme=&quot;dark&quot;] #btn_delete:focus { border: 1px dashed #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] QTabWidget::panel { background-color: #2B2926; }
+QMainWindow[theme=&quot;dark&quot;] QTabBar { background-color: #2B2926; }
+QMainWindow[theme=&quot;dark&quot;] QTabBar::tab { background-color: #2B2926; color: #A8A096; border-top: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] QTabBar::tab:hover { color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] QTabBar::tab:selected { color: #ECE7DE; border-bottom: 2px solid #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] QLabel, QMainWindow[theme=&quot;dark&quot;] QCheckBox, QMainWindow[theme=&quot;dark&quot;] QRadioButton { color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit, QMainWindow[theme=&quot;dark&quot;] QTextEdit, QMainWindow[theme=&quot;dark&quot;] QTextBrowser, QMainWindow[theme=&quot;dark&quot;] QPlainTextEdit, QMainWindow[theme=&quot;dark&quot;] QSpinBox, QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox, QMainWindow[theme=&quot;dark&quot;] QDateEdit, QMainWindow[theme=&quot;dark&quot;] QComboBox, QMainWindow[theme=&quot;dark&quot;] QListWidget, QMainWindow[theme=&quot;dark&quot;] QTableWidget { color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] QComboBox QAbstractItemView, QMainWindow[theme=&quot;dark&quot;] QListView, QMainWindow[theme=&quot;dark&quot;] QCalendarWidget QAbstractItemView { background-color: #2B2926; color: #ECE7DE; selection-background-color: #34402F; selection-color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] QToolTip { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QTextEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QPlainTextEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QComboBox[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QSpinBox[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QDateEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QListWidget[error=&quot;true&quot;] { border: 1px solid #D9695A; }
+QMainWindow[theme=&quot;dark&quot;] #status_lb[online=&quot;true&quot;] { background-color: #55794A; }
+QMainWindow[theme=&quot;dark&quot;] #status_lb[online=&quot;false&quot;] { background-color: #C55A4A; }
+QMainWindow[theme=&quot;dark&quot;] MapView { qproperty-mapBackground: #1A1917; qproperty-trackColor: #7FA872; qproperty-markerColor: #7FA872; qproperty-markerTextColor: #FFFFFF; qproperty-markerBorderColor: #FFFFFF; qproperty-poiColor: #9A9488; qproperty-noteColor: #A8A096; qproperty-noteBackground: #2B2926; }
+QMainWindow[theme=&quot;dark&quot;] QScrollBar:vertical { background: #1F1D1A; }
+QMainWindow[theme=&quot;dark&quot;] QScrollBar::handle:vertical { background: #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] QScrollBar:horizontal { background: #1F1D1A; }
+QMainWindow[theme=&quot;dark&quot;] QScrollBar::handle:horizontal { background: #4A453E; }
 </string>
   </property>
   <widget class="QWidget" name="centralwidget">
@@ -112,7 +187,8 @@ QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], 
         <widget class="QPushButton" name="logo">
          <property name="minimumSize"><size><width>22</width><height>22</height></size></property>
          <property name="maximumSize"><size><width>22</width><height>22</height></size></property>
-         <property name="styleSheet"><string notr="true">QPushButton { background: transparent; margin-right: 12px; border: none; }</string></property>
+         <property name="styleSheet"><string notr="true">QPushButton { background: transparent; margin-right: 12px; border: none; }
+</string></property>
          <property name="text"><string/></property>
          <property name="icon">
           <iconset resource="../qrc/login_res.qrc">
@@ -123,13 +199,15 @@ QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], 
        </item>
        <item>
         <widget class="QLabel" name="name">
-         <property name="styleSheet"><string notr="true">font-size: 13px; font-weight: bold; margin-right: 15px;</string></property>
+         <property name="styleSheet"><string notr="true">font-size: 9.75pt; font-weight: bold; margin-right: 15px;
+</string></property>
          <property name="text"><string>Легенды Пармы</string></property>
         </widget>
        </item>
        <item>
         <widget class="QLabel" name="name_chart">
-         <property name="styleSheet"><string notr="true">font-size: 13px; margin-right: 10px;</string></property>
+         <property name="styleSheet"><string notr="true">font-size: 9.75pt; margin-right: 10px;
+</string></property>
          <property name="text"><string>Карточка маршрута</string></property>
         </widget>
        </item>
@@ -143,13 +221,17 @@ QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], 
         <widget class="QLabel" name="status_lb">
          <property name="minimumSize"><size><width>7</width><height>7</height></size></property>
          <property name="maximumSize"><size><width>7</width><height>7</height></size></property>
-         <property name="styleSheet"><string notr="true">background-color: #4A6741; border-radius: 3px; border: none;</string></property>
+         <property name="styleSheet"><string notr="true">QLabel#status_lb { background-color: #4A6741; border-radius: 3px; border: none; }
+/* Тёмная тема Windows */
+QMainWindow[theme=&quot;dark&quot;] QLabel#status_lb { background-color: #55794A; }
+</string></property>
          <property name="text"><string/></property>
         </widget>
        </item>
        <item>
         <widget class="QLabel" name="role_lb">
-         <property name="styleSheet"><string notr="true">font-size: 12px; margin-right: 15px;</string></property>
+         <property name="styleSheet"><string notr="true">font-size: 9pt; margin-right: 15px;
+</string></property>
          <property name="text"><string>Администратор</string></property>
         </widget>
        </item>
@@ -373,9 +455,10 @@ QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], 
            <widget class="QFrame" name="mapFrame">
             <property name="sizePolicy"><sizepolicy hsizetype="Preferred" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
             <layout class="QVBoxLayout" name="mapLayout">
-             <item alignment="Qt::AlignmentFlag::AlignCenter">
-              <widget class="QLabel" name="lbl_map_placeholder">
-               <property name="text"><string>Карта маршрута</string></property>
+             <item>
+              <widget class="QWidget" name="map_view">
+               <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
+               <property name="minimumSize"><size><width>240</width><height>180</height></size></property>
               </widget>
              </item>
             </layout>
@@ -402,7 +485,8 @@ QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], 
              </item>
              <item>
               <widget class="QLabel" name="lbl_route_desc_title">
-               <property name="styleSheet"><string notr="true">margin-top: 4px;</string></property>
+               <property name="styleSheet"><string notr="true">margin-top: 4px;
+</string></property>
                <property name="text"><string>Описание</string></property>
               </widget>
              </item>
@@ -415,8 +499,21 @@ QLineEdit[error="true"], QTextEdit[error="true"], QPlainTextEdit[error="true"], 
               <widget class="QTextBrowser" name="lbl_route_desc">
    <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
    <property name="openExternalLinks"><bool>true</bool></property>
-   <property name="minimumSize"><size><width>0</width><height>60</height></size></property>
+   <property name="minimumSize"><size><width>0</width><height>140</height></size></property>
   </widget>
+             </item>
+             <item>
+              <widget class="QListWidget" name="list_photos">
+               <property name="viewMode"><enum>QListView::ViewMode::IconMode</enum></property>
+               <property name="resizeMode"><enum>QListView::ResizeMode::Adjust</enum></property>
+               <property name="movement"><enum>QListView::Movement::Static</enum></property>
+               <property name="wordWrap"><bool>true</bool></property>
+               <property name="iconSize"><size><width>96</width><height>64</height></size></property>
+               <property name="gridSize"><size><width>116</width><height>104</height></size></property>
+               <property name="maximumSize"><size><width>16777215</width><height>112</height></size></property>
+               <property name="horizontalScrollBarPolicy"><enum>Qt::ScrollBarPolicy::ScrollBarAlwaysOff</enum></property>
+               <property name="frameShape"><enum>QFrame::Shape::NoFrame</enum></property>
+              </widget>
              </item>
              <item>
               <spacer name="info_bottom_spacer">
