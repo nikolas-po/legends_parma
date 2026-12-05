@@ -2,18 +2,18 @@
 from __future__ import annotations
 
 import functools
-import html
 import inspect
 import logging
-import math
+import sys
 import threading
 from datetime import date, datetime
 from typing import Any, Callable, Optional
 
-from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPixmap
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QFileDialog,
     QHeaderView,
     QInputDialog,
     QMainWindow,
@@ -24,9 +24,11 @@ from PySide6.QtWidgets import (
 )
 
 import api
-from connection import DatabaseError
+from config import REFRESH_INTERVAL_MS
+from connection import DatabaseError, tables_fingerprint
 from services import (
     ROLE_GUEST,
+    FileAccessError,
     PermissionDenied,
     ServiceError,
     ValidationError,
@@ -35,11 +37,8 @@ from services import (
 
 log = logging.getLogger("legends_parma")
 
-COLOR_ONLINE = "#4A6741"
-COLOR_OFFLINE = "#B5483A"
-COLOR_INVALID = "#B5483A"
-
 STATE_NORMAL, STATE_LOADING, STATE_EMPTY, STATE_ERROR = 0, 1, 2, 3
+TABLE_COLUMN_WIDTH = 130
 
 
 class _Bridge(QObject):
@@ -111,7 +110,8 @@ def network() -> Network:
 def error_text(error: Exception) -> str:
     if isinstance(error, (ServiceError, DatabaseError)):
         return str(error)
-    return f"Непредвиденная ошибка: {error}"
+    log.error("Непредвиденная ошибка", exc_info=error)
+    return "Непредвиденная ошибка. Подробности записаны в журнал приложения"
 
 
 def info(parent: Optional[QWidget], text: str, title: str = "Готово") -> None:
@@ -150,18 +150,108 @@ def choose(parent: Optional[QWidget], title: str, label: str, items: list[str],
     return None
 
 
+THEME_POLL_MS = 2000
+
+
+def _windows_apps_use_dark() -> Optional[bool]:
+    """Режим приложений из настроек Windows (реестр); None, если определить нельзя."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+
+        path = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+            value, _kind = winreg.QueryValueEx(key, "AppsUseLightTheme")
+        return value == 0
+    except OSError:
+        return None
+
+
+def current_theme() -> str:
+    """Тема оформления по настройкам Windows: Qt сообщает схему, иначе читается реестр."""
+    hints = QGuiApplication.styleHints()
+    if hasattr(hints, "colorScheme"):
+        scheme = hints.colorScheme()
+        if scheme == Qt.ColorScheme.Dark:
+            return "dark"
+        if scheme == Qt.ColorScheme.Light:
+            return "light"
+    return "dark" if _windows_apps_use_dark() else "light"
+
+
+class ThemeWatcher(QObject):
+    changed = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._theme = current_theme()
+        hints = QGuiApplication.styleHints()
+        if hasattr(hints, "colorSchemeChanged"):
+            hints.colorSchemeChanged.connect(self._check)
+        self._timer = QTimer(self)
+        self._timer.setInterval(THEME_POLL_MS)
+        self._timer.timeout.connect(self._check)
+        self._timer.start()
+
+    def _check(self, *_args: Any) -> None:
+        theme = current_theme()
+        if theme != self._theme:
+            self._theme = theme
+            self.changed.emit()
+
+
+_theme_watcher: Optional[ThemeWatcher] = None
+
+
+def theme_watcher() -> ThemeWatcher:
+    global _theme_watcher
+    if _theme_watcher is None:
+        _theme_watcher = ThemeWatcher()
+    return _theme_watcher
+
+
+class ThemedWindow(QMainWindow):
+    """Окно, переключающее тему оформления (светлая или тёмная) вслед за настройками Windows."""
+
+    def init_theme(self) -> None:
+        theme_watcher().changed.connect(self.on_theme_changed)
+        self.on_theme_changed()
+
+    def on_theme_changed(self) -> None:
+        """Выставляет тему и перерисовывает все виджеты: у виджетов со своими стилями правила считаются сразу."""
+        self.setProperty("theme", current_theme())
+        for widget in [self] + self.findChildren(QWidget):
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+
+
+def save_file(parent: QWidget, title: str, default_name: str, file_filter: str,
+              writer: Callable[[str], None]) -> Optional[str]:
+    """Диалог сохранения файла; при ошибке записи предлагает выбрать другое место."""
+    while True:
+        path, _ = QFileDialog.getSaveFileName(parent, title, default_name, file_filter)
+        if not path:
+            return None
+        try:
+            writer(path)
+            return path
+        except FileAccessError as exc:
+            if not confirm(parent, f"{exc}.\nВыбрать другое место для сохранения?",
+                           "Не удалось сохранить файл", yes="Выбрать", no="Отмена"):
+                return None
+
+
+def set_flag(widget: QWidget, name: str, value: bool) -> None:
+    """Выставляет свойство для QSS-правил вида [name="true"] и перерисовывает виджет."""
+    widget.setProperty(name, "true" if value else "false")
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
 def mark_invalid(widget: QWidget, invalid: bool, message: str = "") -> None:
-    base = widget.property("_base_style")
-    if base is None:
-        base = widget.styleSheet()
-        widget.setProperty("_base_style", base)
-    if invalid:
-        selector = widget.metaObject().className()
-        widget.setStyleSheet(f"{base} {selector} {{ border: 1px solid {COLOR_INVALID}; }}")
-        widget.setToolTip(message)
-    else:
-        widget.setStyleSheet(base)
-        widget.setToolTip("")
+    set_flag(widget, "error", invalid)
+    widget.setToolTip(message if invalid else "")
 
 
 def show_validation(parent: QWidget, errors: dict[str, str], fields: dict[str, QWidget]) -> None:
@@ -209,14 +299,6 @@ def stars(rating: float) -> str:
     return "★" * full + "☆" * (5 - full)
 
 
-def pair_html(label: str, value: str) -> str:
-    return (
-        '<html><head/><body><p><span style=" font-size:11px; color:#6B6560;">'
-        f'{html.escape(label)}</span> <span style=" font-size:12px; color:#2C2A26;">'
-        f"{html.escape(value)}</span></p></body></html>"
-    )
-
-
 class SortItem(QTableWidgetItem):
     """Ячейка таблицы с собственным ключом сортировки (числа сортируются как числа)."""
 
@@ -249,11 +331,11 @@ def setup_table(table: QTableWidget, sortable: bool = False, stretch: int = 0) -
     table.verticalHeader().hide()
     header = table.horizontalHeader()
     header.setStretchLastSection(False)
+    header.setDefaultSectionSize(TABLE_COLUMN_WIDTH)
     for column in range(table.columnCount()):
-        mode = (QHeaderView.ResizeMode.Stretch if column == stretch
-                else QHeaderView.ResizeMode.ResizeToContents)
+        mode = QHeaderView.ResizeMode.Stretch if column == stretch else QHeaderView.ResizeMode.Interactive
         header.setSectionResizeMode(column, mode)
-    header.setMinimumSectionSize(90)
+    header.setMinimumSectionSize(70)
     table.setSortingEnabled(sortable)
 
 
@@ -265,9 +347,12 @@ def selected_id(table: QTableWidget) -> Optional[int]:
 
 
 def fill_table(table: QTableWidget, rows: list[list[SortItem]]) -> None:
+    """Заполняет таблицу, сохраняя сортировку и выбранную строку (по идентификатору в первой колонке)."""
+    keep_id = selected_id(table)
     sortable = table.isSortingEnabled()
     column = table.horizontalHeader().sortIndicatorSection()
     order = table.horizontalHeader().sortIndicatorOrder()
+    table.blockSignals(True)
     table.setSortingEnabled(False)
     table.clearSelection()
     table.setRowCount(len(rows))
@@ -278,6 +363,14 @@ def fill_table(table: QTableWidget, rows: list[list[SortItem]]) -> None:
         table.setSortingEnabled(True)
         if column >= 0:
             table.sortByColumn(column, order)
+    table.blockSignals(False)
+    if keep_id is not None:
+        for r in range(table.rowCount()):
+            item = table.item(r, 0)
+            if item is not None and item.data(Qt.ItemDataRole.UserRole) == keep_id:
+                table.selectRow(r)
+                break
+    table.itemSelectionChanged.emit()
 
 
 def set_banner(ui: Any, kind: str, text: Optional[str]) -> None:
@@ -293,8 +386,9 @@ def set_banner(ui: Any, kind: str, text: Optional[str]) -> None:
         frame.setVisible(visible)
 
 
-class BaseWindow(QMainWindow):
+class BaseWindow(ThemedWindow):
     TAB_INDEX: Optional[int] = None
+    WATCH_TABLES: Optional[tuple] = None
     closed = Signal()
 
     _alive: set = set()
@@ -307,6 +401,7 @@ class BaseWindow(QMainWindow):
             self.TAB_INDEX = None
         self.ui = ui_class()
         self.ui.setupUi(self)
+        self.init_theme()
         self.setWindowTitle("Легенды Пармы")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self._silent = False
@@ -315,6 +410,33 @@ class BaseWindow(QMainWindow):
         self.destroyed.connect(functools.partial(BaseWindow._alive.discard, self))
         self._setup_header()
         self._setup_tabs()
+        self._fingerprint: Optional[str] = None
+        self._watch_busy = False
+        if self.WATCH_TABLES is not None:
+            self._watch_timer = QTimer(self)
+            self._watch_timer.setInterval(REFRESH_INTERVAL_MS)
+            self._watch_timer.timeout.connect(self._poll)
+            self._watch_timer.start()
+            QTimer.singleShot(0, self._poll)
+
+    def watch_fingerprint(self) -> str:
+        return tables_fingerprint(*self.WATCH_TABLES)
+
+    def _poll(self) -> None:
+        if self._watch_busy or not self.isVisible():
+            return
+        self._watch_busy = True
+        run_async(self.watch_fingerprint, self._polled)
+
+    def _polled(self, value: Optional[str], error: Optional[Exception]) -> None:
+        self._watch_busy = False
+        if error is not None or value is None:
+            return
+        if self._fingerprint is None:
+            self._fingerprint = value
+        elif value != self._fingerprint:
+            self._fingerprint = value
+            self.refresh()
 
     def _setup_header(self) -> None:
         session = get_session()
@@ -325,8 +447,7 @@ class BaseWindow(QMainWindow):
         self.apply_network(api.is_online())
 
     def apply_network(self, online: bool) -> None:
-        color = COLOR_ONLINE if online else COLOR_OFFLINE
-        self.ui.status_lb.setStyleSheet(f"background-color: {color}; border-radius: 3px;")
+        set_flag(self.ui.status_lb, "online", online)
         mode = "Онлайн" if online else "Офлайн"
         self.ui.role_lb.setText(f"{mode} · {self._role}")
         banner = getattr(self.ui, "offlineBanner", None)
@@ -417,15 +538,19 @@ class ListWindow(BaseWindow):
     def __init__(self, ui_class: type):
         super().__init__(ui_class)
         self._load_token = 0
+        self._silent_reload = False
         self.ui.btnRetry.clicked.connect(self.reload)
 
     def set_state(self, state: int) -> None:
         self.ui.stateStack.setCurrentIndex(state)
 
     def load(self, func: Callable, on_ok: Callable[[Any], None], *args: Any) -> None:
+        """Загружает данные в фоне. Фоновое обновление не показывает экран загрузки."""
         self._load_token += 1
         token = self._load_token
-        self.set_state(STATE_LOADING)
+        if not self._silent_reload:
+            self.set_state(STATE_LOADING)
+        self._silent_reload = False
         run_async(func, lambda result, error: self._loaded(token, on_ok, result, error), *args)
 
     def _loaded(self, token: int, on_ok: Callable, result: Any, error: Optional[Exception]) -> None:
@@ -441,6 +566,7 @@ class ListWindow(BaseWindow):
         raise NotImplementedError
 
     def refresh(self) -> None:
+        self._silent_reload = True
         self.reload()
 
 
@@ -453,77 +579,3 @@ class SearchDelay:
         self._timer.setInterval(300)
         self._timer.timeout.connect(window.reload)
         line_edit.textChanged.connect(lambda _text: self._timer.start())
-
-
-def render_route_map(size: QSize, points: list[dict], nearby: list[dict], note: str) -> QPixmap:
-    """Рисует схему маршрута по координатам точек; объекты рядом показываются серыми метками."""
-    width, height = max(size.width(), 240), max(size.height(), 160)
-    pixmap = QPixmap(width, height)
-    pixmap.fill(QColor("#F4F1EA"))
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(QPen(QColor("#D4CBBE"), 1))
-    painter.drawRect(0, 0, width - 1, height - 1)
-
-    coords = [(float(p["latitude"]), float(p["longitude"])) for p in points]
-    extra = [(float(n["lat"]), float(n["lon"])) for n in nearby]
-    if not coords:
-        painter.setPen(QColor("#6B6560"))
-        painter.drawText(QRectF(0, 0, width, height), Qt.AlignmentFlag.AlignCenter,
-                         "У маршрута нет точек для отображения")
-        painter.end()
-        return pixmap
-
-    everything = coords + extra
-    lat0 = sum(c[0] for c in everything) / len(everything)
-    kx = math.cos(math.radians(lat0))
-    xs = [c[1] * kx for c in everything]
-    ys = [c[0] for c in everything]
-    span_x = max(max(xs) - min(xs), 1e-6)
-    span_y = max(max(ys) - min(ys), 1e-6)
-    pad_x, pad_y, footer = 36, 30, 24
-    area_w, area_h = width - 2 * pad_x, height - 2 * pad_y - footer
-    scale = min(area_w / span_x, area_h / span_y) if len(everything) > 1 else 1
-    if len(everything) == 1 or (span_x <= 1e-6 and span_y <= 1e-6):
-        scale = 1
-
-    def project(lat: float, lon: float) -> QPointF:
-        x = pad_x + area_w / 2 + (lon * kx - (min(xs) + max(xs)) / 2) * scale
-        y = pad_y + area_h / 2 - (lat - (min(ys) + max(ys)) / 2) * scale
-        return QPointF(x, y)
-
-    small = QFont()
-    small.setPointSize(7)
-    painter.setFont(small)
-    for item in nearby:
-        pos = project(float(item["lat"]), float(item["lon"]))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QBrush(QColor("#A39E94")))
-        painter.drawEllipse(pos, 2.5, 2.5)
-        if item.get("name"):
-            painter.setPen(QColor("#8A857A"))
-            painter.drawText(pos + QPointF(5, 3), str(item["name"])[:22])
-
-    positions = [project(*c) for c in coords]
-    painter.setPen(QPen(QColor("#4A6741"), 2))
-    for a, b in zip(positions, positions[1:]):
-        painter.drawLine(a, b)
-
-    marker_font = QFont()
-    marker_font.setPointSize(8)
-    marker_font.setBold(True)
-    painter.setFont(marker_font)
-    for index, pos in enumerate(positions, 1):
-        painter.setPen(QPen(QColor("#FFFFFF"), 1.5))
-        painter.setBrush(QBrush(QColor("#4A6741")))
-        painter.drawEllipse(pos, 9, 9)
-        painter.setPen(QColor("#FFFFFF"))
-        painter.drawText(QRectF(pos.x() - 9, pos.y() - 9, 18, 18),
-                         Qt.AlignmentFlag.AlignCenter, str(index))
-
-    painter.setFont(small)
-    painter.setPen(QColor("#6B6560"))
-    painter.drawText(QRectF(8, height - footer, width - 16, footer - 4),
-                     Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, note)
-    painter.end()
-    return pixmap
