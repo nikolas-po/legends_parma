@@ -4,7 +4,12 @@
 """
 from __future__ import annotations
 
+import logging
+import queue
 import sqlite3
+import sys
+import threading
+import time
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Any, Generator, Optional
@@ -15,12 +20,16 @@ from mysql.connector import IntegrityError
 
 from config import (
     DB_CONFIG,
+    DB_POOL_SIZE,
     LOGIN_LOCK_MINUTES,
     LOGIN_MAX_ATTEMPTS,
+    SLOW_DB_SECONDS,
     SOFT_DELETE_DAYS,
     SQLITE_PATH,
-    mysql_utc_offset,
 )
+
+
+log = logging.getLogger("legends_parma")
 
 
 class DatabaseError(Exception):
@@ -31,22 +40,192 @@ class IntegrityViolation(DatabaseError):
     pass
 
 
+MYSQL_MESSAGES = {
+    1044: "Нет прав доступа к базе данных",
+    1045: "Неверный логин или пароль пользователя MySQL (проверьте файл .env)",
+    1049: "База данных не найдена",
+    1054: "Структура базы данных не соответствует приложению",
+    1062: "Такая запись уже существует",
+    1146: "В базе данных нет нужной таблицы",
+    1205: "Превышено время ожидания блокировки в базе данных",
+    1213: "Конфликт одновременных изменений, повторите действие",
+    1406: "Значение слишком длинное для поля базы данных",
+    1451: "Запись используется в других данных и не может быть удалена",
+    1452: "Связанная запись не найдена",
+    2002: "Не удалось подключиться к серверу MySQL",
+    2003: "Не удалось подключиться к серверу MySQL: сервер не запущен или недоступен",
+    2006: "Соединение с сервером MySQL потеряно",
+    2013: "Соединение с сервером MySQL потеряно",
+    3819: "Данные нарушают ограничение целостности базы данных",
+}
+CONNECTION_ERRORS = {2002, 2003, 2006, 2013, 2055}
+
+
+def _russian_message(exc: MySQLError) -> str:
+    code = getattr(exc, "errno", None)
+    if code in MYSQL_MESSAGES:
+        return MYSQL_MESSAGES[code]
+    return f"Ошибка базы данных (код {code})" if code else "Ошибка базы данных"
+
+
 def _convert_error(exc: MySQLError) -> DatabaseError:
-    message = getattr(exc, "msg", None) or str(exc)
     if isinstance(exc, IntegrityError):
-        return IntegrityViolation(f"Нарушено ограничение данных: {message}")
-    return DatabaseError(f"Ошибка базы данных: {message}")
+        return IntegrityViolation(_russian_message(exc))
+    return DatabaseError(_russian_message(exc))
+
+
+DB_WAIT_SECONDS = 15
+
+
+class _Pool:
+    """Небольшой пул соединений: соединения создаются по мере необходимости и переиспользуются."""
+
+    IDLE_PING_SECONDS = 20
+
+    def __init__(self, size: int):
+        self._size = size
+        self._idle: queue.LifoQueue = queue.LifoQueue()
+        self._created = 0
+        self._lock = threading.Lock()
+        self._connect_lock = threading.Lock()
+
+    def _connect(self):
+        started = time.monotonic()
+        conn = mysql.connector.connect(**DB_CONFIG)
+        conn.lp_last_used = time.monotonic()
+        elapsed = time.monotonic() - started
+        if elapsed > SLOW_DB_SECONDS:
+            log.warning("Подключение к MySQL заняло %.2f с", elapsed)
+        return conn
+
+    def acquire(self):
+        try:
+            conn = self._idle.get_nowait()
+        except queue.Empty:
+            with self._lock:
+                create = self._created < self._size
+                if create:
+                    self._created += 1
+            if create:
+                try:
+                    with self._connect_lock:
+                        return self._connect()
+                except Exception:
+                    with self._lock:
+                        self._created -= 1
+                    raise
+            try:
+                conn = self._idle.get(timeout=DB_WAIT_SECONDS)
+            except queue.Empty as exc:
+                raise DatabaseError("Нет свободных соединений с базой данных") from exc
+        if time.monotonic() - conn.lp_last_used > self.IDLE_PING_SECONDS and not conn.is_connected():
+            self.discard(conn)
+            with self._lock:
+                self._created += 1
+            try:
+                with self._connect_lock:
+                    return self._connect()
+            except Exception:
+                with self._lock:
+                    self._created -= 1
+                raise
+        return conn
+
+    def release(self, conn) -> None:
+        conn.lp_last_used = time.monotonic()
+        self._idle.put(conn)
+
+    def warm_up(self, count: int) -> None:
+        """Заранее открывает соединения, чтобы первые обращения окон не ждали подключения."""
+        for _ in range(count):
+            with self._lock:
+                if self._created >= self._size:
+                    return
+                self._created += 1
+            try:
+                with self._connect_lock:
+                    self._idle.put(self._connect())
+            except Exception:
+                with self._lock:
+                    self._created -= 1
+                return
+
+    def keep_alive(self, interval: float) -> None:
+        """Периодически проверяет простаивающее соединение, чтобы оно не устаревало."""
+        while True:
+            time.sleep(interval)
+            try:
+                conn = self._idle.get_nowait()
+            except queue.Empty:
+                continue
+            try:
+                conn.ping(reconnect=False, attempts=1, delay=0)
+                self.release(conn)
+            except Exception:
+                self.discard(conn)
+
+    def discard(self, conn) -> None:
+        with self._lock:
+            self._created -= 1
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+_pool = _Pool(DB_POOL_SIZE)
+
+
+def start_background_pool(warm_connections: int = 2, keep_alive_seconds: float = 10.0) -> None:
+    """Прогревает пул и запускает поддержание соединений в фоновых потоках."""
+    threading.Thread(target=_pool.warm_up, args=(warm_connections,), daemon=True).start()
+    threading.Thread(target=_pool.keep_alive, args=(keep_alive_seconds,), daemon=True).start()
 
 
 def get_mysql_connection():
+    """Соединение из пула; вернуть его нужно через release_mysql_connection."""
     try:
-        conn = mysql.connector.connect(**DB_CONFIG)
-        cursor = conn.cursor()
-        cursor.execute("SET time_zone = %s", (mysql_utc_offset(),))
-        cursor.close()
-        return conn
+        return _pool.acquire()
     except MySQLError as exc:
-        raise DatabaseError(f"Не удалось подключиться к MySQL: {exc}") from exc
+        raise DatabaseError(_russian_message(exc)) from exc
+
+
+def release_mysql_connection(conn, broken: bool = False) -> None:
+    if broken:
+        _pool.discard(conn)
+    else:
+        _pool.release(conn)
+
+
+@contextmanager
+def mysql_cursor() -> Generator[Any, None, None]:
+    """Курсор с транзакцией: commit при успехе, rollback при любой ошибке."""
+    started = time.monotonic()
+    conn = get_mysql_connection()
+    cursor = None
+    broken = False
+    try:
+        cursor = conn.cursor(dictionary=True, buffered=True)
+        yield cursor
+        conn.commit()
+        elapsed = time.monotonic() - started
+        if elapsed > SLOW_DB_SECONDS:
+            log.warning("Медленная операция с БД: %.2f с (%s)", elapsed, sys._getframe(2).f_code.co_name)
+    except MySQLError as exc:
+        broken = getattr(exc, "errno", None) in CONNECTION_ERRORS
+        if not broken:
+            _safe_rollback(conn)
+        raise _convert_error(exc) from exc
+    except Exception:
+        _safe_rollback(conn)
+        raise
+    finally:
+        if cursor is not None and not broken:
+            try:
+                cursor.close()
+            except MySQLError:
+                broken = True
+        release_mysql_connection(conn, broken)
 
 
 def _safe_rollback(conn) -> None:
@@ -56,35 +235,34 @@ def _safe_rollback(conn) -> None:
         pass
 
 
-@contextmanager
-def mysql_cursor() -> Generator[Any, None, None]:
-    """Курсор с транзакцией: commit при успехе, rollback при любой ошибке."""
-    conn = get_mysql_connection()
-    cursor = None
-    try:
-        cursor = conn.cursor(dictionary=True, buffered=True)
-        yield cursor
-        conn.commit()
-    except MySQLError as exc:
-        _safe_rollback(conn)
-        raise _convert_error(exc) from exc
-    except Exception:
-        _safe_rollback(conn)
-        raise
-    finally:
-        if cursor is not None:
-            cursor.close()
-        conn.close()
-
-
 def check_mysql_connection() -> tuple[bool, str]:
     try:
         conn = get_mysql_connection()
-        conn.ping(reconnect=False, attempts=1, delay=0)
-        conn.close()
+        try:
+            conn.ping(reconnect=False, attempts=1, delay=0)
+        finally:
+            release_mysql_connection(conn)
         return True, "Соединение с MySQL установлено"
-    except Exception as exc:
+    except DatabaseError as exc:
         return False, str(exc)
+    except Exception:
+        return False, "Не удалось проверить соединение с MySQL"
+
+
+KNOWN_TABLES = frozenset({
+    "user_account", "reserve", "route", "point", "point_route", "tour_status",
+    "tour", "route_tour", "review", "audit_log",
+})
+
+
+def tables_fingerprint(*tables: str) -> str:
+    """Контрольная сумма таблиц: меняется при любом изменении данных, в том числе вне приложения."""
+    unknown = set(tables) - KNOWN_TABLES
+    if unknown:
+        raise ValueError(f"Неизвестные таблицы: {', '.join(sorted(unknown))}")
+    with mysql_cursor() as cur:
+        cur.execute("CHECKSUM TABLE " + ", ".join(tables))
+        return ";".join(f"{row['Table']}={row['Checksum']}" for row in cur.fetchall())
 
 
 def get_sqlite_connection() -> sqlite3.Connection:
@@ -104,7 +282,7 @@ def init_sqlite() -> None:
                 cache_key  TEXT PRIMARY KEY,
                 service    TEXT NOT NULL,
                 response   TEXT NOT NULL,
-                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
                 expires_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS sync_queue (
@@ -112,7 +290,7 @@ def init_sqlite() -> None:
                 service        TEXT NOT NULL,
                 request_params TEXT NOT NULL,
                 status         TEXT NOT NULL DEFAULT 'В очереди',
-                created_at     TEXT NOT NULL DEFAULT (datetime('now')),
+                created_at     TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
                 last_error     TEXT
             );
             CREATE TABLE IF NOT EXISTS app_settings (
@@ -157,6 +335,100 @@ def set_setting(key: str, value: str) -> None:
 def delete_setting(key: str) -> None:
     with sqlite_cursor() as cur:
         cur.execute("DELETE FROM app_settings WHERE key = ?", (key,))
+
+
+class CacheRepo:
+    """Локальный кеш ответов внешних сервисов."""
+
+    @staticmethod
+    def get(key: str) -> Optional[dict]:
+        with sqlite_cursor() as cur:
+            cur.execute(
+                "SELECT response, created_at, expires_at FROM api_cache WHERE cache_key = ?",
+                (key,),
+            )
+            row = cur.fetchone()
+            return dict(row) if row else None
+
+    @staticmethod
+    def put(key: str, service: str, response: str, created_at: str, expires_at: str) -> None:
+        with sqlite_cursor() as cur:
+            cur.execute(
+                "INSERT OR REPLACE INTO api_cache "
+                "(cache_key, service, response, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+                (key, service, response, created_at, expires_at),
+            )
+
+    @staticmethod
+    def stats(now_text: str) -> dict:
+        with sqlite_cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) AS total, COALESCE(SUM(LENGTH(response)), 0) AS size FROM api_cache"
+            )
+            row = cur.fetchone()
+            total, size = row["total"], row["size"]
+            cur.execute("SELECT COUNT(*) AS cnt FROM api_cache WHERE expires_at >= ?", (now_text,))
+            valid = cur.fetchone()["cnt"]
+            cur.execute("SELECT service, COUNT(*) AS cnt FROM api_cache GROUP BY service")
+            by_service = {r["service"]: r["cnt"] for r in cur.fetchall()}
+        return {"total": total, "valid": valid, "size_bytes": size, "by_service": by_service}
+
+    @staticmethod
+    def clear() -> int:
+        with sqlite_cursor() as cur:
+            cur.execute("SELECT COUNT(*) AS cnt FROM api_cache")
+            count = cur.fetchone()["cnt"]
+            cur.execute("DELETE FROM api_cache")
+        return count
+
+
+class QueueRepo:
+    """Очередь запросов к внешним сервисам, ожидающих синхронизации."""
+
+    @staticmethod
+    def add(service: str, payload: str, status: str) -> int:
+        with sqlite_cursor() as cur:
+            cur.execute(
+                "SELECT id FROM sync_queue WHERE service = ? AND request_params = ? AND status = ?",
+                (service, payload, status),
+            )
+            row = cur.fetchone()
+            if row:
+                return row["id"]
+            cur.execute(
+                "INSERT INTO sync_queue (service, request_params, status) VALUES (?, ?, ?)",
+                (service, payload, status),
+            )
+            return cur.lastrowid
+
+    @staticmethod
+    def list(limit: int) -> list[dict]:
+        with sqlite_cursor() as cur:
+            cur.execute(
+                "SELECT id, service, request_params, status, created_at, last_error "
+                "FROM sync_queue ORDER BY id DESC LIMIT ?",
+                (limit,),
+            )
+            return [dict(r) for r in cur.fetchall()]
+
+    @staticmethod
+    def set_status(item_id: int, status: str, error: Optional[str]) -> None:
+        with sqlite_cursor() as cur:
+            cur.execute(
+                "UPDATE sync_queue SET status = ?, last_error = ? WHERE id = ?",
+                (status, error, item_id),
+            )
+
+    @staticmethod
+    def fingerprint() -> str:
+        with sqlite_cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS last_id, "
+                "COALESCE(SUM(LENGTH(status) + LENGTH(COALESCE(last_error, ''))), 0) AS state "
+                "FROM sync_queue"
+            )
+            row = cur.fetchone()
+            return f"{row['n']}:{row['last_id']}:{row['state']}"
 
 
 def _like(value: str) -> str:
@@ -344,17 +616,6 @@ class RouteRepo:
     def regions() -> list[str]:
         with mysql_cursor() as cur:
             cur.execute("SELECT DISTINCT region FROM route WHERE is_deleted = 0 ORDER BY region")
-            return [r["region"] for r in cur.fetchall()]
-
-    @staticmethod
-    def region_choices() -> list[str]:
-        """Регионы заповедников и существующих маршрутов для выпадающего списка формы."""
-        with mysql_cursor() as cur:
-            cur.execute(
-                "SELECT region FROM route WHERE is_deleted = 0 AND region <> '' "
-                "UNION SELECT region FROM reserve WHERE region IS NOT NULL AND region <> '' "
-                "ORDER BY region"
-            )
             return [r["region"] for r in cur.fetchall()]
 
     @staticmethod
