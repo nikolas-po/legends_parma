@@ -28,6 +28,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QColor, QIcon, QMouseEvent, QPainter, QPalette, QPen, QPixmap, QWheelEvent
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QFileDialog,
     QLineEdit,
@@ -124,7 +125,6 @@ DEFAULT_ZOOM = 5
 MARKER_RADIUS = 11
 TILE_MEMORY_LIMIT = 400
 FIT_MARGIN = 80
-ATTRIBUTION = "© участники OpenStreetMap"
 OFFLINE_NOTE = "Нет соединения: показана схема по координатам точек"
 
 
@@ -289,7 +289,12 @@ class MapView(QWidget):
         painter.end()
 
     def _draw_note(self, painter: QPainter) -> None:
-        text = ATTRIBUTION if len(self._failed) < 3 or self._tiles else OFFLINE_NOTE
+        if self._tiles or len(self._failed) < 3:
+            text = api.tile_attribution()
+        elif api.is_online():
+            text = f"Карта недоступна ({api.tile_last_error() or 'нет ответа'}): показана схема по координатам точек"
+        else:
+            text = OFFLINE_NOTE
         metrics = painter.fontMetrics()
         width, height = metrics.horizontalAdvance(text) + 12, metrics.height() + 4
         box = QRectF(self.width() - width - 6, self.height() - height - 6, width, height)
@@ -947,8 +952,8 @@ class CreateRouteWindow(BaseWindow):
     def __init__(self, route_id: Optional[int] = None) -> None:
         super().__init__(Ui_CreateRoute, nested=True)
         self.route_id = route_id
-        self._new_points: list[dict] = []
-        self._existing_points: list[dict] = []
+        self._points: list[dict] = []
+        self._removed_point_ids: list[int] = []
         self._dirty = False
         ui = self.ui
         ui.lbl_form_title.setText("Редактирование маршрута" if route_id else "Новый маршрут")
@@ -970,11 +975,14 @@ class CreateRouteWindow(BaseWindow):
         ui.input_length.setDecimals(2)
         ui.input_time.setRange(0, 9999.99)
         ui.input_time.setDecimals(2)
-        ui.list_points.setReadOnly(True)
+        ui.list_points.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         if route_id is not None:
             self.load_route(route_id)
         self.render_points()
         ui.btn_add_point.clicked.connect(self.add_point)
+        ui.btn_update_point.clicked.connect(self.update_point)
+        ui.btn_delete_point.clicked.connect(self.delete_point)
+        ui.list_points.currentRowChanged.connect(self.on_point_selected)
         ui.btn_save.clicked.connect(self.save)
         ui.btn_back.clicked.connect(self.request_close)
         ui.btn_cancel.clicked.connect(self.request_close)
@@ -984,6 +992,7 @@ class CreateRouteWindow(BaseWindow):
             ui.input_length.valueChanged, ui.input_time.valueChanged,
         ):
             signal.connect(self.mark_dirty)
+        self.on_point_selected(-1)
         self._dirty = False
 
     def mark_dirty(self, *_args: Any) -> None:
@@ -1003,7 +1012,15 @@ class CreateRouteWindow(BaseWindow):
         ui.input_length.setValue(float(route["distance_km"]))
         ui.input_time.setValue(float(route["duration_h"]))
         ui.input_desc.setPlainText(route["description"] or "")
-        self._existing_points = RouteRepo.get_points(route_id)
+        self._points = [
+            {
+                "id": p["id"], "name": p["name"], "description": p["description"] or "",
+                "latitude": float(p["latitude"]), "longitude": float(p["longitude"]),
+                "altitude_m": float(p["altitude_m"]), "reserve_id": p["reserve_id"],
+                "reserve_name": p["reserve_name"],
+            }
+            for p in RouteRepo.get_points(route_id)
+        ]
 
     def point_fields(self) -> dict:
         ui = self.ui
@@ -1013,48 +1030,116 @@ class CreateRouteWindow(BaseWindow):
             "point_reserve": ui.input_reserve,
         }
 
-    def render_points(self) -> None:
-        lines = []
-        for index, p in enumerate(self._existing_points + self._new_points, 1):
-            reserve = p.get("reserve_name", "")
-            lines.append(
-                f"{index}. {p['name']} — {float(p['latitude']):.6f}, {float(p['longitude']):.6f}, "
-                f"{float(p['altitude_m']):g} м, {reserve}"
-            )
-        self.ui.list_points.setPlainText("\n".join(lines) if lines else "Точки ещё не добавлены")
-
-    @guarded
-    def add_point(self) -> None:
+    def read_point_fields(self) -> dict:
         ui = self.ui
-        point = {
+        return {
             "name": ui.input_point_name.text().strip(),
             "latitude": ui.input_lat.value(),
             "longitude": ui.input_lon.value(),
             "altitude_m": ui.input_alt.value(),
             "reserve_id": ui.input_reserve.currentData(),
             "reserve_name": ui.input_reserve.currentText(),
-            "description": None,
         }
-        errors = services.validate_point(point)
-        if errors:
-            show_validation(self, errors, self.point_fields())
-            return
-        show_validation_reset(self.point_fields())
-        self._new_points.append(point)
-        self._dirty = True
+
+    def render_points(self, select: int = -1) -> None:
+        lst = self.ui.list_points
+        lst.blockSignals(True)
+        lst.clear()
+        for number, p in enumerate(self._points, 1):
+            lst.addItem(
+                f"{number}. {p['name']} — {p['latitude']:.6f}, {p['longitude']:.6f}, "
+                f"{p['altitude_m']:g} м, {p['reserve_name']}"
+            )
+        lst.blockSignals(False)
+        lst.setCurrentRow(select if 0 <= select < len(self._points) else -1)
+        self.on_point_selected(lst.currentRow())
+
+    def clear_point_fields(self) -> None:
+        ui = self.ui
         ui.input_point_name.clear()
         ui.input_lat.setValue(0)
         ui.input_lon.setValue(0)
         ui.input_alt.setValue(0)
         ui.input_reserve.setCurrentIndex(0)
+        show_validation_reset(self.point_fields())
+
+    def on_point_selected(self, row: int) -> None:
+        ui = self.ui
+        selected = 0 <= row < len(self._points)
+        ui.btn_update_point.setEnabled(selected)
+        ui.btn_delete_point.setEnabled(selected)
+        if not selected:
+            return
+        point = self._points[row]
+        ui.input_point_name.setText(point["name"])
+        ui.input_lat.setValue(point["latitude"])
+        ui.input_lon.setValue(point["longitude"])
+        ui.input_alt.setValue(point["altitude_m"])
+        ui.input_reserve.setCurrentIndex(max(ui.input_reserve.findData(point["reserve_id"]), 0))
+        show_validation_reset(self.point_fields())
+
+    def validated_point(self) -> Optional[dict]:
+        point = self.read_point_fields()
+        errors = services.validate_point(point)
+        if errors:
+            show_validation(self, errors, self.point_fields())
+            return None
+        show_validation_reset(self.point_fields())
+        return point
+
+    @guarded
+    def add_point(self) -> None:
+        point = self.validated_point()
+        if point is None:
+            return
+        point["description"] = ""
+        self._points.append(point)
+        self._dirty = True
+        self.clear_point_fields()
         self.render_points()
+
+    @guarded
+    def update_point(self) -> None:
+        row = self.ui.list_points.currentRow()
+        if not 0 <= row < len(self._points):
+            return
+        point = self.validated_point()
+        if point is None:
+            return
+        self._points[row].update(point)
+        self._dirty = True
+        self.render_points(row)
+
+    @guarded
+    def delete_point(self) -> None:
+        row = self.ui.list_points.currentRow()
+        if not 0 <= row < len(self._points):
+            return
+        point = self._points[row]
+        if not confirm(self, f"Удалить точку «{point['name']}» из маршрута?", "Удаление точки"):
+            return
+        if point.get("id"):
+            self._removed_point_ids.append(point["id"])
+        del self._points[row]
+        self._dirty = True
+        self.clear_point_fields()
+        self.render_points()
+
+    def point_fields_unsaved(self) -> bool:
+        """Поля точки заполнены, но не применены: введена новая точка или изменена выбранная."""
+        current = self.read_point_fields()
+        row = self.ui.list_points.currentRow()
+        if 0 <= row < len(self._points):
+            point = self._points[row]
+            return any(point[key] != current[key] for key in ("name", "latitude", "longitude", "altitude_m", "reserve_id"))
+        return bool(current["name"])
 
     @guarded
     def save(self) -> None:
         ui = self.ui
-        if ui.input_point_name.text().strip():
-            warn(self, "Данные точки заполнены, но точка не добавлена. "
-                       "Нажмите «+ Добавить точку» или очистите поле названия.")
+        if self.point_fields_unsaved():
+            warn(self, "Данные точки не применены. Нажмите «+ Добавить точку» или «Изменить точку», "
+                       "либо очистите поле названия.")
             return
         data = {
             "name": ui.input_route_name.text(),
@@ -1073,7 +1158,8 @@ class CreateRouteWindow(BaseWindow):
             show_validation(self, errors, fields)
             return
         show_validation_reset(fields)
-        services.save_route(get_session(), self.route_id, data, self._new_points)
+        services.save_route(get_session(), self.route_id, data, self._points,
+                            tuple(self._removed_point_ids))
         self._dirty = False
         info(self, "Маршрут сохранён")
         self.close()
@@ -1421,7 +1507,7 @@ def safe_file_name(name: str) -> str:
 class ImportWindow(ModeBarMixin, BaseWindow):
     TAB_INDEX = 2
     MODE = "import"
-    DATASET_KEYS = [None, "routes", "points", "reserves"]
+    DATASET_KEYS = ["routes", "points", "reserves"]
     EXTENSIONS = {".csv", ".xlsx", ".xlsm", ".json"}
 
     def __init__(self) -> None:
@@ -1429,7 +1515,7 @@ class ImportWindow(ModeBarMixin, BaseWindow):
         ui = self.ui
         self._path: Optional[str] = None
         self.setup_mode_bar()
-        ui.comboType.setItemText(0, "Определить по файлу")
+        ui.comboType.removeItem(0)
         setup_table(ui.errorTable, stretch=2)
         ui.errorTable.hide()
         set_banner(ui, "success", None)
@@ -1516,15 +1602,14 @@ class ImportWindow(ModeBarMixin, BaseWindow):
 class ExportWindow(ModeBarMixin, BaseWindow):
     TAB_INDEX = 2
     MODE = "export"
-    DATASET_KEYS = [None, "routes", "points", "reserves"]
+    DATASET_KEYS = ["routes", "points", "reserves"]
 
     def __init__(self) -> None:
         super().__init__(Ui_Export)
         ui = self.ui
         self._checks = [ui.chkCol1, ui.chkCol2, ui.chkCol3, ui.chkCol4, ui.chkCol5, ui.chkCol6]
         self.setup_mode_bar()
-        ui.comboDataset.setItemText(0, "Все данные (маршруты, точки, заповедники)")
-        ui.comboDataset.setCurrentIndex(1)
+        ui.comboDataset.removeItem(0)
         ui.comboFormat.clear()
         ui.comboFormat.addItems(EXPORT_FORMATS)
         set_banner(ui, "success", None)
@@ -1535,14 +1620,11 @@ class ExportWindow(ModeBarMixin, BaseWindow):
         ui.btn_export.clicked.connect(self.start_export)
         self.dataset_changed()
 
-    def dataset_key(self) -> Optional[str]:
+    def dataset_key(self) -> str:
         return self.DATASET_KEYS[self.ui.comboDataset.currentIndex()]
 
     def dataset_changed(self, *_args: Any) -> None:
-        key = self.dataset_key()
-        columns = DATASETS[key]["columns"] if key else []
-        self.ui.columnsFrame.setVisible(key is not None)
-        self.ui.lbl_columns.setVisible(key is not None)
+        columns = DATASETS[self.dataset_key()]["columns"]
         for index, check in enumerate(self._checks):
             check.setVisible(index < len(columns))
             if index < len(columns):
@@ -1563,7 +1645,7 @@ class ExportWindow(ModeBarMixin, BaseWindow):
 
     def browse(self) -> None:
         fmt = self.ui.comboFormat.currentText()
-        key = self.dataset_key() or "all"
+        key = self.dataset_key()
         extension = FORMAT_EXTENSIONS[fmt]
         path, _ = QFileDialog.getSaveFileName(
             self, "Сохранить файл", f"export_{key}{extension}", f"{fmt} (*{extension})"
@@ -1593,13 +1675,11 @@ class ExportWindow(ModeBarMixin, BaseWindow):
             return
         mark_invalid(ui.inputPath, False)
         key = self.dataset_key()
-        columns = None
-        if key:
-            spec = DATASETS[key]["columns"]
-            columns = [name for (name, _t), check in zip(spec, self._checks) if check.isChecked()]
-            if not columns:
-                warn(self, "Выберите хотя бы одну колонку")
-                return
+        spec = DATASETS[key]["columns"]
+        columns = [name for (name, _t), check in zip(spec, self._checks) if check.isChecked()]
+        if not columns:
+            warn(self, "Выберите хотя бы одну колонку")
+            return
         ui.btn_export.setEnabled(False)
         run_async(services.export_data, self.exported, get_session(), key, columns,
                   ui.comboFormat.currentText(), path)

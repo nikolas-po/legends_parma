@@ -231,10 +231,13 @@ def validate_point(point: dict) -> dict[str, str]:
 
 
 def save_route(
-    session: Optional[Session], route_id: Optional[int], data: dict, new_points: list[dict]
+    session: Optional[Session], route_id: Optional[int], data: dict, points: list[dict],
+    removed_point_ids: tuple = (),
 ) -> int:
     session = require_user(session)
     errors = validate_route(data)
+    for point in points:
+        errors.update(validate_point(point))
     if errors:
         raise ValidationError(errors)
     if route_id is not None:
@@ -251,7 +254,7 @@ def save_route(
         "duration_h": round(float(data["duration_h"]), 2),
         "region": data["region"].strip(),
     }
-    saved_id = RouteRepo.save(route_id, clean, new_points, session.user_id)
+    saved_id = RouteRepo.save(route_id, clean, points, session.user_id, tuple(removed_point_ids))
     action = "Изменение маршрута" if route_id else "Создание маршрута"
     AuditRepo.log(action, "Успех", session.user_id, clean["name"], f"id={saved_id}")
     return saved_id
@@ -529,47 +532,28 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
 
 
 def export_data(
-    session: Optional[Session],
-    dataset: Optional[str],
-    columns: Optional[list[str]],
-    fmt: str,
-    path: str,
+    session: Optional[Session], dataset: str, columns: list[str], fmt: str, path: str
 ) -> list[str]:
-    """Экспортирует набор данных (None — все наборы). Возвращает пути записанных файлов."""
+    """Экспортирует выбранный набор данных (маршруты, точки или заповедники) в выбранный файл."""
     session = require_user(session)
     if fmt not in EXPORT_FORMATS:
         raise ServiceError("Неизвестный формат файла")
-    keys = [dataset] if dataset else list(DATASETS)
-    prepared: dict[str, tuple[list[str], list[dict]]] = {}
-    for key in keys:
-        available = [c for c, _ in DATASETS[key]["columns"]]
-        chosen = [c for c in available if columns is None or c in columns]
-        if not chosen:
-            raise ServiceError("Выберите хотя бы одну колонку")
-        prepared[key] = (chosen, load_dataset(key))
-
-    written: list[str] = []
+    if dataset not in DATASETS:
+        raise ServiceError("Неизвестный набор данных")
+    chosen = [c for c, _ in DATASETS[dataset]["columns"] if c in columns]
+    if not chosen:
+        raise ServiceError("Выберите хотя бы одну колонку")
+    rows = load_dataset(dataset)
     if fmt == "CSV":
-        base = Path(path)
-        for key, (cols, rows) in prepared.items():
-            target = base if len(prepared) == 1 else base.with_name(f"{base.stem}_{key}{base.suffix or '.csv'}")
-            write_file(str(target), _csv_bytes(cols, rows))
-            written.append(str(target))
+        content = _csv_bytes(chosen, rows)
     elif fmt == "Excel":
-        write_file(path, _excel_bytes({DATASETS[k]["title"]: v for k, v in prepared.items()}))
-        written.append(path)
+        content = _excel_bytes({DATASETS[dataset]["title"]: (chosen, rows)})
     else:
-        payload: Any
-        if len(prepared) == 1:
-            cols, rows = next(iter(prepared.values()))
-            payload = [{c: r.get(c) for c in cols} for r in rows]
-        else:
-            payload = {k: [{c: r.get(c) for c in cols} for r in rows] for k, (cols, rows) in prepared.items()}
-        write_file(path, json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8"))
-        written.append(path)
-    names = ", ".join(DATASETS[k]["title"] for k in prepared)
-    AuditRepo.log("Экспорт данных", "Успех", session.user_id, path, f"{names}; формат {fmt}")
-    return written
+        content = json.dumps([{c: r.get(c) for c in chosen} for r in rows], ensure_ascii=False, indent=2).encode("utf-8")
+    write_file(path, content)
+    AuditRepo.log("Экспорт данных", "Успех", session.user_id, path,
+                  f"{DATASETS[dataset]['title']}; формат {fmt}")
+    return [path]
 
 
 @dataclass
@@ -627,18 +611,17 @@ def _read_excel(path: str) -> list[dict]:
         workbook.close()
 
 
-def _read_json(path: str, dataset: Optional[str]) -> list[dict]:
+def _read_json(path: str, dataset: str) -> list[dict]:
     with open(path, encoding="utf-8-sig") as handle:
         data = json.load(handle)
     if isinstance(data, dict):
-        keys = [dataset] if dataset else list(IMPORT_REQUIRED)
-        data = next((data[k] for k in keys if isinstance(data.get(k), list)), None)
+        data = data.get(dataset)
     if not isinstance(data, list) or not all(isinstance(r, dict) for r in data):
         raise ServiceError("JSON должен содержать список объектов")
     return data
 
 
-def read_import_file(path: str, dataset: Optional[str]) -> list[dict]:
+def read_import_file(path: str, dataset: str) -> list[dict]:
     suffix = Path(path).suffix.lower()
     try:
         if suffix == ".csv":
@@ -661,14 +644,6 @@ def read_import_file(path: str, dataset: Optional[str]) -> list[dict]:
         {str(k).strip().lower(): _normalize_cell(v) for k, v in row.items() if k is not None}
         for row in raw
     ]
-
-
-def detect_dataset(columns: set[str]) -> str:
-    if {"latitude", "longitude"} <= columns:
-        return "points"
-    if "route_type" in columns:
-        return "routes"
-    return "reserves"
 
 
 def _to_float(value: Any) -> Optional[float]:
@@ -818,7 +793,7 @@ def _check_reserves(rows: list[dict], errors: list) -> tuple[list[dict], int]:
     return records, duplicates
 
 
-def import_data(session: Optional[Session], path: str, dataset: Optional[str]) -> ImportResult:
+def import_data(session: Optional[Session], path: str, dataset: str) -> ImportResult:
     """Импортирует файл одной транзакцией. При любой ошибке данные не изменяются."""
     session = require_user(session)
     file_name = Path(path).name
@@ -832,7 +807,6 @@ def import_data(session: Optional[Session], path: str, dataset: Optional[str]) -
         raise ServiceError("Файл не содержит данных")
 
     columns = set().union(*(row.keys() for row in rows))
-    dataset = dataset or detect_dataset(columns)
     result = ImportResult(dataset)
 
     missing = [c for c in IMPORT_REQUIRED[dataset] if c not in columns]

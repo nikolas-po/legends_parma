@@ -17,81 +17,14 @@
    <string>CreateRouteWindow</string>
   </property>
   <property name="styleSheet">
-   <string notr="true">#centralwidget { background-color: #F5F0E8; }
-#headerFrame { background-color: #2C2A26; border: none; }
-#headerFrame QLabel { color: #F5F0E8; }
-#logout_btn { background-color: transparent; color: #F5F0E8; border: 1px solid rgba(255, 255, 255, 0.25); padding: 3px 10px; font-size: 9pt; border-radius: 4px; }
-#logout_btn:hover { background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.4); }
-#logout_btn:pressed { background-color: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.5); }
-#logout_btn:focus { border: 1px dashed #F5F0E8; }
-
-#formContainer { background-color: #F5F0E8; }
-#btn_back { font-size: 9pt; color: #6B6560; background: transparent; border: none; text-align: left; padding: 4px 8px; border-radius: 4px; }
-#btn_back:hover { background: #EDE6D9; }
-#btn_back:focus { border: 1px dashed #4A6741; }
-#lbl_form_title { font-size: 12pt; font-weight: 600; color: #2C2A26; }
-
-#leftFormCard, #rightFormCard { background-color: #FFFFFF; border: 1px solid #D4CBBE; padding: 14px; }
-#section_title_points, #section_title_main { font-size: 8.25pt; font-weight: 600; color: #6B6560; text-transform: uppercase; }
-#hintLabel { font-size: 8.25pt; color: #A39E94; }
-#lbl_point_name, #lbl_lat, #lbl_lon, #lbl_alt, #lbl_reserve, #lbl_route_name, #lbl_type, #lbl_region, #lbl_length, #lbl_time, #lbl_desc { font-size: 9pt; color: #6B6560; }
-#listTitle { font-size: 10.5pt; font-weight: 600; color: #2C2A26; }
-
-QLineEdit, QTextEdit, QComboBox, QDoubleSpinBox {
+   <string notr="true">#centralwidget { background-color: #F5F0E8; }#headerFrame { background-color: #2C2A26; border: none; }#headerFrame QLabel { color: #F5F0E8; }#logout_btn { background-color: transparent; color: #F5F0E8; border: 1px solid rgba(255, 255, 255, 0.25); padding: 3px 10px; font-size: 9pt; border-radius: 4px; }#logout_btn:hover { background-color: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.4); }#logout_btn:pressed { background-color: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.5); }#logout_btn:focus { border: 1px dashed #F5F0E8; }#formContainer { background-color: #F5F0E8; }#btn_back { font-size: 9pt; color: #6B6560; background: transparent; border: none; text-align: left; padding: 4px 8px; border-radius: 4px; }#btn_back:hover { background: #EDE6D9; }#btn_back:focus { border: 1px dashed #4A6741; }#lbl_form_title { font-size: 12pt; font-weight: 600; color: #2C2A26; }#leftFormCard, #rightFormCard { background-color: #FFFFFF; border: 1px solid #D4CBBE; padding: 14px; }#section_title_points, #section_title_main { font-size: 8.25pt; font-weight: 600; color: #6B6560; text-transform: uppercase; }#hintLabel { font-size: 8.25pt; color: #A39E94; }#lbl_point_name, #lbl_lat, #lbl_lon, #lbl_alt, #lbl_reserve, #lbl_route_name, #lbl_type, #lbl_region, #lbl_length, #lbl_time, #lbl_desc { font-size: 9pt; color: #6B6560; }#listTitle { font-size: 10.5pt; font-weight: 600; color: #2C2A26; }QLineEdit, QTextEdit, QListWidget, QComboBox, QDoubleSpinBox {
     padding: 10px 12px; font-size: 10.5pt; border-radius: 4px; border: 1px solid #D4CBBE; background-color: #FFFFFF; color: #2C2A26;
-}
-QLineEdit:hover, QTextEdit:hover, QComboBox:hover, QDoubleSpinBox:hover { border: 1px solid #B8AE9E; }
-QLineEdit:focus, QTextEdit:focus, QComboBox:focus, QDoubleSpinBox:focus { border: 1px solid #4A6741; }
-QLineEdit[error=&quot;true&quot;], QTextEdit[error=&quot;true&quot;], QComboBox[error=&quot;true&quot;], QDoubleSpinBox[error=&quot;true&quot;] { border: 1px solid #B54A3A; }
-QLineEdit:disabled, QTextEdit:disabled, QComboBox:disabled, QDoubleSpinBox:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }
-
-QComboBox QAbstractItemView { background-color: #FFFFFF; border: 1px solid #D4CBBE; selection-background-color: #E8EDE4; selection-color: #2C2A26; }
-QComboBox QAbstractItemView::item:hover { background-color: #EDE6D9; }
-
-#btn_add_point { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; padding: 3px 9px; font-size: 9pt; border-radius: 4px; }
-#btn_add_point:hover { border: 1px solid #4A6741; }
-#btn_add_point:pressed { background-color: #EDE6D9; }
-#btn_add_point:disabled { background-color: #FFFFFF; color: #A39E94; border: 1px solid #E5DFD4; }
-#btn_add_point:focus { border: 1px dashed #4A6741; }
-
-#btn_save { background-color: #4A6741; color: #FFFFFF; border: none; padding: 11px 16px; font-size: 10.5pt; font-weight: 600; border-radius: 4px; }
-#btn_save:hover { background-color: #3D5636; }
-#btn_save:pressed { background-color: #334A2E; }
-#btn_save:disabled { background-color: #A8B5A0; }
-#btn_save:focus { border: 1px dashed #4A6741; }
-
-#btn_cancel { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; padding: 11px 16px; font-size: 10.5pt; font-weight: 600; border-radius: 4px; }
-#btn_cancel:hover { background-color: #F5F0E8; border: 1px solid #4A6741; }
-#btn_cancel:pressed { background-color: #EDE6D9; }
-#btn_cancel:disabled { background-color: #FFFFFF; color: #A39E94; border: 1px solid #E5DFD4; }
-#btn_cancel:focus { border: 1px dashed #4A6741; }
-
-#actionBar { border-top: 1px solid #D4CBBE; }
-
-QTabWidget::panel { border: none; background-color: #FFFFFF; }
-QTabBar { background-color: #FFFFFF; border: none; qproperty-drawBase: 0; qproperty-expanding: true; }
-QTabBar::tab { height: 40px; background-color: #FFFFFF; color: #6B6560; font-size: 9pt; font-weight: normal; padding: 0px 30px; border: none; border-bottom: 2px solid transparent; border-top: 1px solid #D4CBBE; text-align: center; }
-QTabBar::tab:hover { color: #2C2A26; }
-QTabBar::tab:selected { color: #2C2A26; font-weight: 600; border-bottom: 2px solid #4A6741; }
-/* Явные цвета текста: приложение не зависит от тёмной темы системы */
-QLabel, QCheckBox, QRadioButton { color: #2C2A26; }
-QLineEdit, QTextEdit, QTextBrowser, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QComboBox, QListWidget, QTableWidget { color: #2C2A26; }
-QComboBox QAbstractItemView, QListView, QCalendarWidget QAbstractItemView { background-color: #FFFFFF; color: #2C2A26; selection-background-color: #E8EDE4; selection-color: #2C2A26; }
-QTextBrowser { background: transparent; border: none; }
-QToolTip { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; }
-/* Состояния, которые переключает приложение через свойства виджетов */
-QLineEdit[error=&quot;true&quot;], QTextEdit[error=&quot;true&quot;], QPlainTextEdit[error=&quot;true&quot;], QComboBox[error=&quot;true&quot;], QSpinBox[error=&quot;true&quot;], QDoubleSpinBox[error=&quot;true&quot;], QDateEdit[error=&quot;true&quot;], QListWidget[error=&quot;true&quot;] { border: 1px solid #B54A3A; }
-#status_lb[online=&quot;true&quot;] { background-color: #4A6741; border-radius: 3px; }
-#status_lb[online=&quot;false&quot;] { background-color: #B5483A; border-radius: 3px; }
-/* Полосы прокрутки */
-QScrollBar:vertical { background: #F5F0E8; width: 12px; margin: 0; border: none; }
-QScrollBar::handle:vertical { background: #D4CBBE; min-height: 28px; border-radius: 5px; margin: 2px; }
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; border: none; background: transparent; }
-QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
-QScrollBar:horizontal { background: #F5F0E8; height: 12px; margin: 0; border: none; }
-QScrollBar::handle:horizontal { background: #D4CBBE; min-width: 28px; border-radius: 5px; margin: 2px; }
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; border: none; background: transparent; }
-QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
+}QLineEdit:hover, QTextEdit:hover, QListWidget:hover, QComboBox:hover, QDoubleSpinBox:hover { border: 1px solid #B8AE9E; }QLineEdit:focus, QTextEdit:focus, QListWidget:focus, QComboBox:focus, QDoubleSpinBox:focus { border: 1px solid #4A6741; }QLineEdit[error=&quot;true&quot;], QTextEdit[error=&quot;true&quot;], QListWidget[error=&quot;true&quot;], QComboBox[error=&quot;true&quot;], QDoubleSpinBox[error=&quot;true&quot;] { border: 1px solid #B54A3A; }QLineEdit:disabled, QTextEdit:disabled, QListWidget:disabled, QComboBox:disabled, QDoubleSpinBox:disabled { border: 1px dashed #D4CBBE; color: #A39E94; background-color: #F5F0E8; }QComboBox QAbstractItemView { background-color: #FFFFFF; border: 1px solid #D4CBBE; selection-background-color: #E8EDE4; selection-color: #2C2A26; }QComboBox QAbstractItemView::item:hover { background-color: #EDE6D9; }#btn_add_point, #btn_update_point, #btn_delete_point { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; padding: 3px 9px; font-size: 9pt; border-radius: 4px; }#btn_add_point:hover, #btn_update_point:hover, #btn_delete_point:hover { border: 1px solid #4A6741; }#btn_add_point:pressed, #btn_update_point:pressed, #btn_delete_point:pressed { background-color: #EDE6D9; }#btn_add_point:disabled, #btn_update_point:disabled, #btn_delete_point:disabled { background-color: #FFFFFF; color: #A39E94; border: 1px solid #E5DFD4; }#btn_add_point:focus, #btn_update_point:focus, #btn_delete_point:focus { border: 1px dashed #4A6741; }#btn_save { background-color: #4A6741; color: #FFFFFF; border: none; padding: 11px 16px; font-size: 10.5pt; font-weight: 600; border-radius: 4px; }#btn_save:hover { background-color: #3D5636; }#btn_save:pressed { background-color: #334A2E; }#btn_save:disabled { background-color: #A8B5A0; }#btn_save:focus { border: 1px dashed #4A6741; }#btn_cancel { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; padding: 11px 16px; font-size: 10.5pt; font-weight: 600; border-radius: 4px; }#btn_cancel:hover { background-color: #F5F0E8; border: 1px solid #4A6741; }#btn_cancel:pressed { background-color: #EDE6D9; }#btn_cancel:disabled { background-color: #FFFFFF; color: #A39E94; border: 1px solid #E5DFD4; }#btn_cancel:focus { border: 1px dashed #4A6741; }#actionBar { border-top: 1px solid #D4CBBE; }QTabWidget::panel { border: none; background-color: #FFFFFF; }QTabBar { background-color: #FFFFFF; border: none; qproperty-drawBase: 0; qproperty-expanding: true; }QTabBar::tab { height: 40px; background-color: #FFFFFF; color: #6B6560; font-size: 9pt; font-weight: normal; padding: 0px 30px; border: none; border-bottom: 2px solid transparent; border-top: 1px solid #D4CBBE; text-align: center; }QTabBar::tab:hover { color: #2C2A26; }QTabBar::tab:selected { color: #2C2A26; font-weight: 600; border-bottom: 2px solid #4A6741; }
+/* Явные цвета текста: приложение не зависит от тёмной темы системы */QLabel, QCheckBox, QRadioButton { color: #2C2A26; }QLineEdit, QTextEdit, QTextBrowser, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QComboBox, QListWidget, QTableWidget { color: #2C2A26; }QComboBox QAbstractItemView, QListView, QCalendarWidget QAbstractItemView { background-color: #FFFFFF; color: #2C2A26; selection-background-color: #E8EDE4; selection-color: #2C2A26; }QTextBrowser { background: transparent; border: none; }QToolTip { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; }
+/* Состояния, которые переключает приложение через свойства виджетов */QLineEdit[error=&quot;true&quot;], QTextEdit[error=&quot;true&quot;], QPlainTextEdit[error=&quot;true&quot;], QComboBox[error=&quot;true&quot;], QSpinBox[error=&quot;true&quot;], QDoubleSpinBox[error=&quot;true&quot;], QDateEdit[error=&quot;true&quot;], QListWidget[error=&quot;true&quot;] { border: 1px solid #B54A3A; }#status_lb[online=&quot;true&quot;] { background-color: #4A6741; border-radius: 3px; }#status_lb[online=&quot;false&quot;] { background-color: #B5483A; border-radius: 3px; }
+/* Полосы прокрутки */QScrollBar:vertical { background: #F5F0E8; width: 12px; margin: 0; border: none; }QScrollBar::handle:vertical { background: #D4CBBE; min-height: 28px; border-radius: 5px; margin: 2px; }QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; border: none; background: transparent; }QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }QScrollBar:horizontal { background: #F5F0E8; height: 12px; margin: 0; border: none; }QScrollBar::handle:horizontal { background: #D4CBBE; min-width: 28px; border-radius: 5px; margin: 2px; }QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; border: none; background: transparent; }QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
+QListWidget::item { padding: 4px 6px; }
+QListWidget::item:selected { background-color: #E8EDE4; color: #2C2A26; }
 /* Тёмная тема Windows */
 QMainWindow[theme=&quot;dark&quot;] #centralwidget { background-color: #1F1D1A; }
 QMainWindow[theme=&quot;dark&quot;] #headerFrame { background-color: #151412; }
@@ -108,18 +41,18 @@ QMainWindow[theme=&quot;dark&quot;] #section_title_points, QMainWindow[theme=&qu
 QMainWindow[theme=&quot;dark&quot;] #hintLabel { color: #8C857B; }
 QMainWindow[theme=&quot;dark&quot;] #lbl_point_name, QMainWindow[theme=&quot;dark&quot;] #lbl_lat, QMainWindow[theme=&quot;dark&quot;] #lbl_lon, QMainWindow[theme=&quot;dark&quot;] #lbl_alt, QMainWindow[theme=&quot;dark&quot;] #lbl_reserve, QMainWindow[theme=&quot;dark&quot;] #lbl_route_name, QMainWindow[theme=&quot;dark&quot;] #lbl_type, QMainWindow[theme=&quot;dark&quot;] #lbl_region, QMainWindow[theme=&quot;dark&quot;] #lbl_length, QMainWindow[theme=&quot;dark&quot;] #lbl_time, QMainWindow[theme=&quot;dark&quot;] #lbl_desc { color: #A8A096; }
 QMainWindow[theme=&quot;dark&quot;] #listTitle { color: #ECE7DE; }
-QMainWindow[theme=&quot;dark&quot;] QLineEdit, QMainWindow[theme=&quot;dark&quot;] QTextEdit, QMainWindow[theme=&quot;dark&quot;] QComboBox, QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox { border: 1px solid #4A453E; background-color: #2B2926; color: #ECE7DE; }
-QMainWindow[theme=&quot;dark&quot;] QLineEdit:hover, QMainWindow[theme=&quot;dark&quot;] QTextEdit:hover, QMainWindow[theme=&quot;dark&quot;] QComboBox:hover, QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox:hover { border: 1px solid #5A5348; }
-QMainWindow[theme=&quot;dark&quot;] QLineEdit:focus, QMainWindow[theme=&quot;dark&quot;] QTextEdit:focus, QMainWindow[theme=&quot;dark&quot;] QComboBox:focus, QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox:focus { border: 1px solid #6E9462; }
-QMainWindow[theme=&quot;dark&quot;] QLineEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QTextEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QComboBox[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox[error=&quot;true&quot;] { border: 1px solid #D9695A; }
-QMainWindow[theme=&quot;dark&quot;] QLineEdit:disabled, QMainWindow[theme=&quot;dark&quot;] QTextEdit:disabled, QMainWindow[theme=&quot;dark&quot;] QComboBox:disabled, QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox:disabled { border: 1px dashed #4A453E; color: #8C857B; background-color: #1F1D1A; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit, QMainWindow[theme=&quot;dark&quot;] QTextEdit, QMainWindow[theme=&quot;dark&quot;] QListWidget, QMainWindow[theme=&quot;dark&quot;] QComboBox, QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox { border: 1px solid #4A453E; background-color: #2B2926; color: #ECE7DE; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:hover, QMainWindow[theme=&quot;dark&quot;] QTextEdit:hover, QMainWindow[theme=&quot;dark&quot;] QListWidget:hover, QMainWindow[theme=&quot;dark&quot;] QComboBox:hover, QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox:hover { border: 1px solid #5A5348; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:focus, QMainWindow[theme=&quot;dark&quot;] QTextEdit:focus, QMainWindow[theme=&quot;dark&quot;] QListWidget:focus, QMainWindow[theme=&quot;dark&quot;] QComboBox:focus, QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox:focus { border: 1px solid #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QTextEdit[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QListWidget[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QComboBox[error=&quot;true&quot;], QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox[error=&quot;true&quot;] { border: 1px solid #D9695A; }
+QMainWindow[theme=&quot;dark&quot;] QLineEdit:disabled, QMainWindow[theme=&quot;dark&quot;] QTextEdit:disabled, QMainWindow[theme=&quot;dark&quot;] QListWidget:disabled, QMainWindow[theme=&quot;dark&quot;] QComboBox:disabled, QMainWindow[theme=&quot;dark&quot;] QDoubleSpinBox:disabled { border: 1px dashed #4A453E; color: #8C857B; background-color: #1F1D1A; }
 QMainWindow[theme=&quot;dark&quot;] QComboBox QAbstractItemView { background-color: #2B2926; border: 1px solid #4A453E; selection-background-color: #34402F; selection-color: #ECE7DE; }
 QMainWindow[theme=&quot;dark&quot;] QComboBox QAbstractItemView::item:hover { background-color: #34312C; }
-QMainWindow[theme=&quot;dark&quot;] #btn_add_point { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }
-QMainWindow[theme=&quot;dark&quot;] #btn_add_point:hover { border: 1px solid #6E9462; }
-QMainWindow[theme=&quot;dark&quot;] #btn_add_point:pressed { background-color: #34312C; }
-QMainWindow[theme=&quot;dark&quot;] #btn_add_point:disabled { background-color: #2B2926; color: #8C857B; border: 1px solid #3A3731; }
-QMainWindow[theme=&quot;dark&quot;] #btn_add_point:focus { border: 1px dashed #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] #btn_add_point, QMainWindow[theme=&quot;dark&quot;] #btn_update_point, QMainWindow[theme=&quot;dark&quot;] #btn_delete_point { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] #btn_add_point:hover, QMainWindow[theme=&quot;dark&quot;] #btn_update_point:hover, QMainWindow[theme=&quot;dark&quot;] #btn_delete_point:hover { border: 1px solid #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] #btn_add_point:pressed, QMainWindow[theme=&quot;dark&quot;] #btn_update_point:pressed, QMainWindow[theme=&quot;dark&quot;] #btn_delete_point:pressed { background-color: #34312C; }
+QMainWindow[theme=&quot;dark&quot;] #btn_add_point:disabled, QMainWindow[theme=&quot;dark&quot;] #btn_update_point:disabled, QMainWindow[theme=&quot;dark&quot;] #btn_delete_point:disabled { background-color: #2B2926; color: #8C857B; border: 1px solid #3A3731; }
+QMainWindow[theme=&quot;dark&quot;] #btn_add_point:focus, QMainWindow[theme=&quot;dark&quot;] #btn_update_point:focus, QMainWindow[theme=&quot;dark&quot;] #btn_delete_point:focus { border: 1px dashed #6E9462; }
 QMainWindow[theme=&quot;dark&quot;] #btn_save { background-color: #55794A; color: #FFFFFF; }
 QMainWindow[theme=&quot;dark&quot;] #btn_save:hover { background-color: #4A6A3F; }
 QMainWindow[theme=&quot;dark&quot;] #btn_save:pressed { background-color: #3C5733; }
@@ -147,6 +80,7 @@ QMainWindow[theme=&quot;dark&quot;] QScrollBar:vertical { background: #1F1D1A; }
 QMainWindow[theme=&quot;dark&quot;] QScrollBar::handle:vertical { background: #4A453E; }
 QMainWindow[theme=&quot;dark&quot;] QScrollBar:horizontal { background: #1F1D1A; }
 QMainWindow[theme=&quot;dark&quot;] QScrollBar::handle:horizontal { background: #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] QListWidget::item:selected { background-color: #34402F; color: #ECE7DE; }
 </string>
   </property>
   <widget class="QWidget" name="centralwidget">
@@ -328,11 +262,36 @@ QMainWindow[theme=&quot;dark&quot;] QLabel#status_lb { background-color: #55794A
              </layout>
             </item>
             <item>
-             <widget class="QPushButton" name="btn_add_point">
-              <property name="sizePolicy"><sizepolicy hsizetype="Maximum" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
-              <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
-              <property name="text"><string>+ Добавить точку</string></property>
-             </widget>
+             <layout class="QHBoxLayout" name="pointButtonsRow">
+              <property name="spacing"><number>8</number></property>
+              <item>
+               <widget class="QPushButton" name="btn_add_point">
+                <property name="sizePolicy"><sizepolicy hsizetype="Maximum" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+                <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+                <property name="text"><string>+ Добавить точку</string></property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QPushButton" name="btn_update_point">
+                <property name="sizePolicy"><sizepolicy hsizetype="Maximum" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+                <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+                <property name="text"><string>Изменить точку</string></property>
+               </widget>
+              </item>
+              <item>
+               <widget class="QPushButton" name="btn_delete_point">
+                <property name="sizePolicy"><sizepolicy hsizetype="Maximum" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
+                <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+                <property name="text"><string>Удалить точку</string></property>
+               </widget>
+              </item>
+              <item>
+               <spacer name="pointButtonsSpacer">
+                <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+                <property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property>
+               </spacer>
+              </item>
+             </layout>
             </item>
             <item>
              <widget class="QLabel" name="listTitle">
@@ -340,9 +299,8 @@ QMainWindow[theme=&quot;dark&quot;] QLabel#status_lb { background-color: #55794A
              </widget>
             </item>
             <item>
-             <widget class="QTextEdit" name="list_points">
+             <widget class="QListWidget" name="list_points">
               <property name="sizePolicy"><sizepolicy hsizetype="Expanding" vsizetype="Expanding"><horstretch>0</horstretch><verstretch>1</verstretch></sizepolicy></property>
-              <property name="readOnly"><bool>true</bool></property>
              </widget>
             </item>
            </layout>

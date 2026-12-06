@@ -48,21 +48,29 @@ OPENWEATHER_URL = os.getenv(
 )
 OPENWEATHER_KEY = os.getenv("LP_OPENWEATHER_KEY", "")
 WIKIMEDIA_API_URL = os.getenv("LP_WIKIDATA_URL", "https://www.wikidata.org/w/api.php")
+WIKIMEDIA_ARTICLES_URL = os.getenv("LP_WIKIMEDIA_ARTICLES_URL", "https://ru.wikipedia.org/w/api.php")
 WIKIMEDIA_COMMONS_URL = os.getenv(
     "LP_WIKIMEDIA_COMMONS_URL", "https://commons.wikimedia.org/w/api.php"
 )
-MAP_TILES_URL = os.getenv("LP_MAP_TILES", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
+DEFAULT_TILE_SOURCES = (
+    "https://tile.openstreetmap.org/{z}/{x}/{y}.png,"
+    "https://a.tile.opentopomap.org/{z}/{x}/{y}.png,"
+    "https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png"
+)
+MAP_TILE_SOURCES = [x.strip() for x in os.getenv("LP_MAP_TILES", DEFAULT_TILE_SOURCES).split(",") if x.strip()]
+MAP_TILES_URL = MAP_TILE_SOURCES[0]
 
 USE_SYSTEM_PROXY = os.getenv("LP_USE_SYSTEM_PROXY", "0") == "1"
 DEFAULT_TIMEOUT = 10
 DEFAULT_TTL = 86400
-DEFAULT_USER_AGENT = "LegendsParma/1.0"
+DEFAULT_USER_AGENT = "LegendsParma/1.0 (desktop application: tourist routes of the Komi Republic)"
 
 
 def _header_value(value: str, default: str) -> str:
     """Значения HTTP-заголовков допускают только латиницу; иначе берётся значение по умолчанию."""
     value = (value or "").strip()
-    return value if value and value.isascii() else default
+    placeholder = "example.com" in value or "your_email" in value
+    return value if value and value.isascii() and not placeholder else default
 
 
 USER_AGENT = _header_value(os.getenv("LP_USER_AGENT", ""), DEFAULT_USER_AGENT)

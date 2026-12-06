@@ -19,6 +19,7 @@ import requests.adapters
 from config import (
     DEFAULT_TIMEOUT,
     DEFAULT_TTL,
+    MAP_TILE_SOURCES,
     MAP_TILES_URL,
     OPENWEATHER_KEY,
     OPENWEATHER_URL,
@@ -28,6 +29,7 @@ from config import (
     USE_SYSTEM_PROXY,
     USER_AGENT,
     WIKIMEDIA_API_URL,
+    WIKIMEDIA_ARTICLES_URL,
     WIKIMEDIA_COMMONS_URL,
 )
 from connection import CacheRepo, QueueRepo, get_setting, set_setting
@@ -50,7 +52,14 @@ _listeners: list[Callable[[bool], None]] = []
 _blocked_until: dict[str, float] = {}
 DEFAULT_RETRY_SECONDS = 60
 MAX_RETRY_SECONDS = 600
-_tile_slots = threading.BoundedSemaphore(8)
+_tile_slots = threading.BoundedSemaphore(4)
+_tile_state: dict = {"active": 0, "blocked_until": {}, "last_error": ""}
+TILE_BLOCK_SECONDS = 600
+TILE_ATTRIBUTIONS = (
+    ("opentopomap.org", "© OpenTopoMap, © участники OpenStreetMap"),
+    ("cartocdn.com", "© CARTO, © участники OpenStreetMap"),
+    ("openstreetmap.org", "© участники OpenStreetMap"),
+)
 
 
 def add_status_listener(listener: Callable[[bool], None]) -> None:
@@ -390,6 +399,7 @@ def search_variants(name: str) -> list[str]:
     return unique
 
 
+ARTICLE_MAX_CHARS = 8000
 MAX_DISTANCE_KM = 400
 METRE_UNIT = "Q11573"
 
@@ -438,8 +448,23 @@ def _pick_entity(found: list[dict], entities: dict, lat: Optional[float], lon: O
     return best
 
 
+def _article_text(title: str) -> str:
+    """Полный текст статьи (обычный текст, без разметки) из проекта Wikimedia; в браузере не открывается."""
+    data, _error, _ = _request(
+        "GET", WIKIMEDIA_ARTICLES_URL,
+        params={"action": "query", "prop": "extracts", "explaintext": 1, "exsectionformat": "plain",
+                "redirects": 1, "titles": title, "format": "json", "formatversion": 2},
+        headers={"Accept": "application/json", "User-Agent": USER_AGENT},
+    )
+    pages = ((data or {}).get("query") or {}).get("pages") or []
+    text = (pages[0].get("extract") or "").strip() if pages else ""
+    if len(text) > ARTICLE_MAX_CHARS:
+        text = text[:ARTICLE_MAX_CHARS].rsplit("\n", 1)[0].rstrip() + " …"
+    return text
+
+
 def _describe_entity(entity: dict, claims: dict) -> tuple[str, str]:
-    """Возвращает название и подробное описание объекта по данным Wikidata."""
+    """Возвращает название и полное описание объекта: сведения Wikidata и текст статьи."""
     label = ((entity.get("labels") or {}).get("ru") or {}).get("value", "")
     description = ((entity.get("descriptions") or {}).get("ru") or {}).get("value", "")
     linked = _claim_ids(claims, "P31") + _claim_ids(claims, "P131", 4)
@@ -466,7 +491,9 @@ def _describe_entity(entity: dict, claims: dict) -> tuple[str, str]:
     aliases = [a["value"] for a in (entity.get("aliases") or {}).get("ru", [])[:3]]
     if aliases:
         lines.append("Другие названия: " + ", ".join(aliases))
-    return label, "\n".join(lines)
+    article = (entity.get("sitelinks") or {}).get("ruwiki", {}).get("title")
+    text = _article_text(article) if article else ""
+    return label, "\n".join(lines) + (f"\n\n{text}" if text else "")
 
 
 def fetch_wikimedia_summary(
@@ -492,7 +519,8 @@ def fetch_wikimedia_summary(
     result = {"title": title, "page_title": "", "extract": "", "source": "Wikimedia", "_cached": False}
     if found:
         details, error, _ = _wikidata({"action": "wbgetentities", "ids": "|".join(x["id"] for x in found),
-                                       "props": "claims|descriptions|labels|aliases", "languages": "ru"})
+                                       "props": "claims|descriptions|labels|aliases|sitelinks", "languages": "ru",
+                                       "sitefilter": "ruwiki"})
         if details is None:
             return failed(error)
         best = _pick_entity(found, details.get("entities") or {}, lat, lon)
@@ -588,23 +616,57 @@ def fetch_image(url: str) -> Optional[bytes]:
     return resp.content
 
 
+def tile_attribution() -> str:
+    """Подпись источника, плитки которого сейчас показываются на карте."""
+    host = urlsplit(MAP_TILE_SOURCES[_tile_state["active"] % len(MAP_TILE_SOURCES)]).netloc
+    for part, text in TILE_ATTRIBUTIONS:
+        if part in host:
+            return text
+    return "© участники OpenStreetMap"
+
+
+def tile_last_error() -> str:
+    return _tile_state["last_error"]
+
+
 def fetch_tile(z: int, x: int, y: int) -> Optional[bytes]:
-    """Плитка карты OpenStreetMap. На диск не сохраняется: карты для офлайн-использования не предусмотрены."""
-    url = MAP_TILES_URL.format(z=z, x=x, y=y)
-    host = urlsplit(url).netloc
-    if _blocked_seconds(host) > 0:
-        return None
+    """Плитка карты. Если источник отклонил запрос (например, 403), берётся следующий из LP_MAP_TILES.
+
+    На диск плитки не сохраняются: карты для офлайн-использования не предусмотрены.
+    """
+    sources = MAP_TILE_SOURCES
+    errors: list[str] = []
     with _tile_slots:
-        try:
-            resp = _session.get(url, timeout=get_timeout(), headers={"User-Agent": USER_AGENT})
-        except requests.RequestException:
-            _set_online(False)
-            return None
-    _set_online(True)
-    if resp.status_code == 429:
-        _blocked_until[host] = time.time() + _retry_after(resp)
-        return None
-    return resp.content if resp.status_code == 200 and resp.content else None
+        for offset in range(len(sources)):
+            index = (_tile_state["active"] + offset) % len(sources)
+            if _tile_state["blocked_until"].get(index, 0) > time.time():
+                continue
+            url = sources[index].format(z=z, x=x, y=y)
+            host = urlsplit(url).netloc
+            if _blocked_seconds(host) > 0:
+                continue
+            try:
+                resp = _session.get(url, timeout=get_timeout(), headers={"User-Agent": USER_AGENT})
+            except requests.RequestException:
+                _set_online(False)
+                return None
+            _set_online(True)
+            if resp.status_code == 200 and resp.content:
+                _tile_state["active"] = index
+                _tile_state["last_error"] = ""
+                return resp.content
+            if resp.status_code == 429:
+                _blocked_until[host] = time.time() + _retry_after(resp)
+            elif resp.status_code == 404:
+                return None
+            else:
+                if resp.status_code in (401, 403, 451):
+                    _tile_state["blocked_until"][index] = time.time() + TILE_BLOCK_SECONDS
+                log.warning("Сервер карты %s ответил кодом %s: %s", host, resp.status_code, resp.text[:200])
+            errors.append(f"{host}: код {resp.status_code}")
+    if errors:
+        _tile_state["last_error"] = "; ".join(errors)
+    return None
 
 
 def _overpass_status(interpreter_url: str) -> tuple[bool, str]:

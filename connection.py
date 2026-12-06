@@ -648,8 +648,15 @@ class RouteRepo:
             return list(cur.fetchall())
 
     @staticmethod
-    def save(route_id: Optional[int], data: dict, new_points: list[dict], user_id: int) -> int:
-        """Создаёт или обновляет маршрут вместе с новыми точками одной транзакцией."""
+    def save(
+        route_id: Optional[int], data: dict, points: list[dict], user_id: int,
+        removed_point_ids: tuple = (),
+    ) -> int:
+        """Создаёт или обновляет маршрут вместе с точками одной транзакцией.
+
+        Точки с id обновляются, без id создаются и привязываются к маршруту; точки из removed_point_ids
+        отвязываются от маршрута, а если они больше нигде не используются, удаляются.
+        """
         with mysql_cursor() as cur:
             if route_id is None:
                 cur.execute(
@@ -667,17 +674,35 @@ class RouteRepo:
                     (data["name"], data["description"], data["route_type"],
                      data["distance_km"], data["duration_h"], data["region"], route_id),
                 )
-            for p in new_points:
+            if removed_point_ids:
+                marks = ",".join(["%s"] * len(removed_point_ids))
+                cur.execute(
+                    f"DELETE FROM point_route WHERE route_id = %s AND point_id IN ({marks})",
+                    (route_id, *removed_point_ids),
+                )
+                cur.execute(
+                    f"DELETE FROM point WHERE id IN ({marks}) AND NOT EXISTS "
+                    "(SELECT 1 FROM point_route pr WHERE pr.point_id = point.id)",
+                    tuple(removed_point_ids),
+                )
+            for p in points:
+                values = (p["name"], p.get("description") or "", p["latitude"], p["longitude"],
+                          p["altitude_m"], p["reserve_id"])
+                if p.get("id"):
+                    cur.execute(
+                        "UPDATE point SET name = %s, description = %s, latitude = %s, longitude = %s, "
+                        "altitude_m = %s, reserve_id = %s WHERE id = %s",
+                        (*values, p["id"]),
+                    )
+                    continue
                 cur.execute(
                     "INSERT INTO point (name, description, latitude, longitude, "
                     "altitude_m, reserve_id) VALUES (%s, %s, %s, %s, %s, %s)",
-                    (p["name"], p.get("description") or "", p["latitude"], p["longitude"],
-                     p["altitude_m"], p["reserve_id"]),
+                    values,
                 )
-                point_id = cur.lastrowid
                 cur.execute(
                     "INSERT INTO point_route (route_id, point_id) VALUES (%s, %s)",
-                    (route_id, point_id),
+                    (route_id, cur.lastrowid),
                 )
             return route_id
 
