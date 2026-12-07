@@ -477,6 +477,14 @@ def show_validation_reset(fields: dict) -> None:
         mark_invalid(widget, False)
 
 
+LAST_ROUTE_FILTERS: dict[str, Any] = {
+    "search": "",
+    "route_type": "",
+    "region": "",
+    "show_deleted": False,
+}
+
+
 def open_main_window(source: QMainWindow) -> None:
     window = RouteDirectoryWindow()
     window.showMaximized()
@@ -515,12 +523,14 @@ class RouteDirectoryWindow(ListWindow):
 
     def filters(self) -> dict:
         ui = self.ui
-        return {
+        current = {
             "search": ui.searchInput.text().strip(),
             "route_type": ui.typeSelect.currentText() if ui.typeSelect.currentIndex() > 0 else "",
             "region": ui.regionSelect.currentText() if ui.regionSelect.currentIndex() > 0 else "",
             "show_deleted": ui.chk_deleted.isVisible() and ui.chk_deleted.isChecked(),
         }
+        LAST_ROUTE_FILTERS.update(current)
+        return current
 
     @staticmethod
     def fetch(filters: dict) -> dict:
@@ -1681,15 +1691,7 @@ class ExportWindow(ModeBarMixin, BaseWindow):
             warn(self, "Выберите хотя бы одну колонку")
             return
         ui.btn_export.setEnabled(False)
-        # Передаём фильтры только для маршрутов
-        filters = {}
-        if key == "routes":
-            # Попробуем получить фильтры из открытого каталога маршрутов, если он есть
-            from PySide6.QtWidgets import QApplication
-            for widget in QApplication.topLevelWidgets():
-                if hasattr(widget, "filters") and callable(widget.filters):
-                    filters = widget.filters()
-                    break
+        filters = dict(LAST_ROUTE_FILTERS) if key == "routes" else None
         run_async(services.export_data, self.exported, get_session(), key, columns,
                   ui.comboFormat.currentText(), path, filters)
 

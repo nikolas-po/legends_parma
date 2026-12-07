@@ -468,7 +468,7 @@ EXPORT_FORMATS = ("CSV", "Excel", "JSON")
 FORMAT_EXTENSIONS = {"CSV": ".csv", "Excel": ".xlsx", "JSON": ".json"}
 
 
-def load_dataset(key: str, filters: dict = None) -> list[dict]:
+def load_dataset(key: str, filters: Optional[dict] = None) -> list[dict]:
     filters = filters or {}
     if key == "routes":
         return [
@@ -538,7 +538,8 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
 
 
 def export_data(
-    session: Optional[Session], dataset: str, columns: list[str], fmt: str, path: str, filters: dict = None
+    session: Optional[Session], dataset: str, columns: list[str], fmt: str, path: str,
+    filters: Optional[dict] = None,
 ) -> list[str]:
     """Экспортирует выбранный набор данных (маршруты, точки или заповедники) в выбранный файл с учётом фильтров."""
     session = require_user(session)
@@ -549,7 +550,10 @@ def export_data(
     chosen = [c for c, _ in DATASETS[dataset]["columns"] if c in columns]
     if not chosen:
         raise ServiceError("Выберите хотя бы одну колонку")
-    rows = load_dataset(dataset, filters or {})
+    export_filters = dict(filters or {})
+    if dataset == "routes" and not session.is_admin:
+        export_filters["show_deleted"] = False
+    rows = load_dataset(dataset, export_filters)
     if fmt == "CSV":
         content = _csv_bytes(chosen, rows)
     elif fmt == "Excel":
