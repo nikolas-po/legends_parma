@@ -2,13 +2,21 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 if getattr(sys, "frozen", False):
-    BASE_DIR = Path(sys.executable).resolve().parent
+    BASE_DIR = Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    BASE_DIR /= "LegendsParma"
+    BASE_DIR.mkdir(parents=True, exist_ok=True)
+    env_path = BASE_DIR / ".env"
+    bundle_dir = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    template_path = bundle_dir / ".env.example"
+    if not env_path.exists() and template_path.is_file():
+        shutil.copyfile(template_path, env_path)
 else:
     BASE_DIR = Path(__file__).resolve().parent
 
