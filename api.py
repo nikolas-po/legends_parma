@@ -312,8 +312,8 @@ def fetch_weather(lat: float, lon: float, use_cache: bool = True) -> dict:
     return result
 
 
-def _overpass_urls() -> list[str]:
-    urls = [get_overpass_url() or OVERPASS_URL]
+def _overpass_urls(configured_url: Optional[str] = None) -> list[str]:
+    urls = [configured_url or get_overpass_url() or OVERPASS_URL]
     if OVERPASS_FALLBACK_URL not in urls:
         urls.append(OVERPASS_FALLBACK_URL)
     return urls
@@ -669,7 +669,7 @@ def fetch_tile(z: int, x: int, y: int) -> Optional[bytes]:
     return None
 
 
-def _overpass_status(interpreter_url: str) -> tuple[bool, str]:
+def _overpass_status(interpreter_url: str, timeout: Optional[int] = None) -> tuple[bool, str]:
     """Проверка через служебную страницу /status: она не считается запросом данных."""
     host = urlsplit(interpreter_url).netloc
     wait = _blocked_seconds(host)
@@ -677,7 +677,9 @@ def _overpass_status(interpreter_url: str) -> tuple[bool, str]:
         return False, _limit_message(wait)
     status_url = re.sub(r"/interpreter/?$", "/status", interpreter_url)
     try:
-        resp = _session.get(status_url, timeout=get_timeout(), headers={"User-Agent": USER_AGENT})
+        resp = _session.get(
+            status_url, timeout=timeout or get_timeout(), headers={"User-Agent": USER_AGENT}
+        )
     except requests.RequestException:
         _set_online(False)
         return False, "нет соединения"
@@ -698,23 +700,29 @@ def _overpass_status(interpreter_url: str) -> tuple[bool, str]:
     return True, "доступен"
 
 
-def test_connection(service: str) -> tuple[bool, str]:
+def test_connection(
+    service: str,
+    openweather_key: Optional[str] = None,
+    overpass_url: Optional[str] = None,
+    timeout: Optional[int] = None,
+) -> tuple[bool, str]:
     if service == "Overpass":
         problems = []
-        for url in _overpass_urls():
-            ok, message = _overpass_status(url)
+        for url in _overpass_urls(overpass_url):
+            ok, message = _overpass_status(url, timeout)
             host = urlsplit(url).netloc
             if ok:
                 return True, f"{message} ({host})"
             problems.append(f"{host}: {message}")
         return False, "; ".join(problems)
     if service == "OpenWeather":
-        key = get_openweather_key()
+        key = get_openweather_key() if openweather_key is None else openweather_key
         if not key:
             return False, "ключ не задан"
         data, error, code = _request(
             "GET",
             OPENWEATHER_URL,
+            timeout=timeout,
             params={"lat": 61.67, "lon": 50.82, "appid": key, "units": "metric"},
         )
         if code == 401:
@@ -723,6 +731,7 @@ def test_connection(service: str) -> tuple[bool, str]:
     if service == "Wikimedia":
         data, error, _ = _request(
             "GET", WIKIMEDIA_API_URL,
+            timeout=timeout,
             params={"action": "wbsearchentities", "search": "Сыктывкар", "language": "ru",
                     "type": "item", "limit": 1, "format": "json"},
             headers={"Accept": "application/json", "User-Agent": USER_AGENT},
