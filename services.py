@@ -19,6 +19,7 @@ from config import REGIONS
 from connection import (
     AuditRepo,
     DatabaseError,
+    ImportPermissionError,
     ImportRepo,
     PointRepo,
     ReserveRepo,
@@ -588,6 +589,21 @@ IMPORT_REQUIRED = {
     "reserves": ["name", "region"],
 }
 MAX_REPORTED_ERRORS = 1000
+MAX_AUDIT_IMPORT_ERRORS = 100
+
+
+def _import_error_details(errors: list[tuple[int, str, str]], total: int) -> str:
+    examples = [
+        f"строка {line}, поле {column}: {reason[:100]}"
+        for line, column, reason in errors[:MAX_AUDIT_IMPORT_ERRORS]
+    ]
+    omitted = max(0, total - len(examples))
+    details = f"Ошибок {total}"
+    if examples:
+        details += "; " + "; ".join(examples)
+    if omitted:
+        details += f"; ещё не перечислено: {omitted}"
+    return details
 
 
 def _normalize_cell(value: Any) -> Any:
@@ -744,6 +760,7 @@ def _check_routes(rows: list[dict], errors: list) -> tuple[list[dict], int]:
         records.append({
             "name": name, "region": region, "description": description,
             "route_type": route_type, "distance_km": distance, "duration_h": duration,
+            "line": index,
         })
     return records, duplicates
 
@@ -832,20 +849,30 @@ def import_data(session: Optional[Session], path: str, dataset: str) -> ImportRe
     records, duplicates = checker(rows, result.errors)
     if result.errors:
         total = len(result.errors)
+        details = _import_error_details(result.errors, total)
         del result.errors[MAX_REPORTED_ERRORS:]
         AuditRepo.log(
             "Импорт данных", "Ошибка", session.user_id, file_name,
-            f"{DATASETS[dataset]['title']}: ошибок {total}, данные не изменены",
+            f"{DATASETS[dataset]['title']}: {details}; данные не изменены",
         )
         return result
 
     try:
         if dataset == "routes":
-            added, updated, skipped = ImportRepo.routes(records, session.user_id)
+            added, updated, skipped = ImportRepo.routes(
+                records, session.user_id, session.is_admin
+            )
         elif dataset == "points":
             added, updated, skipped = ImportRepo.points(records)
         else:
             added, updated, skipped = ImportRepo.reserves(records)
+    except ImportPermissionError as exc:
+        result.errors = [(exc.line, "name", str(exc))]
+        AuditRepo.log(
+            "Импорт данных", "Ошибка", session.user_id, file_name,
+            f"Маршрут принадлежит другому пользователю; строка {exc.line}, данные не изменены",
+        )
+        return result
     except DatabaseError as exc:
         result.errors = [(0, "—", f"{exc}. Все изменения отменены")]
         AuditRepo.log(
