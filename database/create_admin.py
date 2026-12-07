@@ -40,6 +40,8 @@ def main() -> int:
                     "VALUES (%s, %s, %s, %s)",
                     (user_id, "Создание администратора", login, "Успех"),
                 )
+                # Publish the account before releasing the server-side lock.
+                cur.execute("COMMIT")
             finally:
                 cur.execute("SELECT RELEASE_LOCK(%s)", ("legends_parma_initial_admin",))
     except DatabaseError as exc:

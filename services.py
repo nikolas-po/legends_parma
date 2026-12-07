@@ -1,7 +1,9 @@
 """Бизнес-логика: сессия и права, проверка данных, аудит, импорт и экспорт файлов, GPX."""
 from __future__ import annotations
 
+import base64
 import csv
+import hashlib
 import io
 import json
 import math
@@ -19,6 +21,7 @@ from config import REGIONS
 from connection import (
     AuditRepo,
     DatabaseError,
+    IntegrityViolation,
     ImportPermissionError,
     ImportRepo,
     PointRepo,
@@ -111,12 +114,22 @@ def require_admin(session: Optional[Session]) -> Session:
 
 
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt(rounds=12)).decode("utf-8")
+    encoded = password.encode("utf-8")
+    if len(encoded) > 72:
+        encoded = b"sha256$" + base64.b64encode(hashlib.sha256(encoded).digest())
+    return bcrypt.hashpw(encoded, bcrypt.gensalt(rounds=12)).decode("utf-8")
 
 
 def check_password(password: str, password_hash: str) -> bool:
+    encoded = password.encode("utf-8")
     try:
-        return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+        stored_hash = password_hash.encode("utf-8")
+        if len(encoded) > 72:
+            prehashed = b"sha256$" + base64.b64encode(hashlib.sha256(encoded).digest())
+            if bcrypt.checkpw(prehashed, stored_hash):
+                return True
+            return bcrypt.checkpw(encoded[:72], stored_hash)
+        return bcrypt.checkpw(encoded, stored_hash)
     except ValueError:
         return False
 
@@ -146,7 +159,12 @@ def register_user(login: str, name: str, password: str, password2: str) -> None:
         raise ValidationError(errors)
     if UserRepo.login_exists(login):
         raise ValidationError({"login": "Логин уже занят"})
-    user_id = UserRepo.create(login, name.strip(), hash_password(password), ROLE_USER)
+    try:
+        user_id = UserRepo.create(login, name.strip(), hash_password(password), ROLE_USER)
+    except IntegrityViolation:
+        if UserRepo.login_exists(login):
+            raise ValidationError({"login": "Логин уже занят"})
+        raise
     AuditRepo.log("Регистрация", "Успех", user_id, login)
 
 

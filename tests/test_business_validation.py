@@ -60,6 +60,37 @@ class BusinessValidationTests(unittest.TestCase):
         self.assertIn("password", errors)
         self.assertIn("password2", errors)
 
+    def test_registration_race_reports_occupied_login(self):
+        with (
+            unittest.mock.patch.object(
+                services.UserRepo, "login_exists", side_effect=[False, True]
+            ),
+            unittest.mock.patch.object(
+                services.UserRepo, "create",
+                side_effect=services.IntegrityViolation("duplicate"),
+            ),
+        ):
+            with self.assertRaises(services.ValidationError) as raised:
+                services.register_user("user_1", "Имя", "StrongPass1", "StrongPass1")
+
+        self.assertEqual(raised.exception.errors, {"login": "Логин уже занят"})
+
+    def test_long_password_can_be_hashed_and_verified(self):
+        password = "я" * 36 + "1a"
+
+        password_hash = services.hash_password(password)
+
+        self.assertTrue(services.check_password(password, password_hash))
+        self.assertFalse(services.check_password(password + "x", password_hash))
+
+    def test_long_password_legacy_bcrypt_hash_remains_usable(self):
+        password = "a" * 71 + "1bc"
+        legacy_hash = services.bcrypt.hashpw(
+            password.encode("utf-8")[:72], services.bcrypt.gensalt()
+        ).decode("utf-8")
+
+        self.assertTrue(services.check_password(password, legacy_hash))
+
     def test_repeated_review_updates_existing_review(self):
         session = Session(5, "user", "Пользователь", ROLE_USER)
         existing = {"id": 12}

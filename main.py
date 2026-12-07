@@ -2181,8 +2181,24 @@ class AutoSync(QObject):
     def run(self) -> None:
         run_async(api.process_queue, self.done)
 
-    def done(self, _result: Any, _error: Optional[Exception]) -> None:
-        pass
+    @staticmethod
+    def done(results: Optional[list], error: Optional[Exception]) -> None:
+        if error is not None:
+            fail(None, error_text(error), "Автоматическая синхронизация")
+            return
+        if not results:
+            return
+        completed = sum(1 for item in results if item["status"] == api.STATUS_DONE)
+        details = [
+            f"{item['service']}: {item['status']}"
+            + (f" — {item['message']}" if item["message"] else "")
+            for item in results
+        ]
+        info(
+            None,
+            f"Выполнено {completed} из {len(results)} запросов.\n\n" + "\n".join(details),
+            "Результат автоматической синхронизации",
+        )
 
 
 BaseWindow.tab_windows = {
