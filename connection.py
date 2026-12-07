@@ -40,6 +40,12 @@ class IntegrityViolation(DatabaseError):
     pass
 
 
+class ImportPermissionError(Exception):
+    def __init__(self, line: int, route_name: str):
+        self.line = line
+        super().__init__(f"Маршрут «{route_name}» принадлежит другому пользователю")
+
+
 MYSQL_MESSAGES = {
     1044: "Нет прав доступа к базе данных",
     1045: "Неверный логин или пароль пользователя MySQL (проверьте файл .env)",
@@ -901,11 +907,12 @@ class ImportRepo:
     """Запись проверенных строк импорта; каждая операция выполняется одной транзакцией."""
 
     @staticmethod
-    def routes(records: list[dict], user_id: int) -> tuple[int, int, int]:
+    def routes(records: list[dict], user_id: int, is_admin: bool = False) -> tuple[int, int, int]:
         added = updated = skipped = 0
         with mysql_cursor() as cur:
             cur.execute(
-                "SELECT id, name, description, route_type, distance_km, duration_h, region "
+                "SELECT id, name, description, route_type, distance_km, duration_h, region, "
+                "user_account_id "
                 "FROM route WHERE is_deleted = 0"
             )
             existing = {
@@ -941,6 +948,8 @@ class ImportRepo:
                 if unchanged:
                     skipped += 1
                     continue
+                if not is_admin and old["user_account_id"] != user_id:
+                    raise ImportPermissionError(rec["line"], rec["name"])
                 cur.execute(
                     "UPDATE route SET route_type = %s, distance_km = %s, duration_h = %s, "
                     "description = %s WHERE id = %s",
