@@ -8,8 +8,7 @@
 - [INSTALL.md](INSTALL.md) — установка и сборка
 - [USER_GUIDE.md](USER_GUIDE.md) — руководство пользователя
 - [ADMIN_GUIDE.md](ADMIN_GUIDE.md) — руководство администратора
-- [TEST_REPORT.md](TEST_REPORT.md) — шаблон отчёта о тестировании
-- [ACCEPTANCE_CHECKLIST.md](ACCEPTANCE_CHECKLIST.md) — чек-лист приёмки
+- [TEST_REPORT.md](TEST_REPORT.md) — результаты автоматических тестов кода
 
 ## Запуск из исходников
 
