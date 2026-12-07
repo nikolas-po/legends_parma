@@ -2147,11 +2147,12 @@ class SettingsWindow(BaseWindow):
 
     @staticmethod
     def run_checks(key: str, url: str, timeout: int) -> list:
-        api.set_openweather_key(key)
-        if url:
-            api.set_overpass_url(url)
-        api.set_timeout(timeout)
-        return [(name, *api.test_connection(name)) for name in api.SERVICES]
+        return [
+            (name, *api.test_connection(
+                name, openweather_key=key, overpass_url=url, timeout=timeout
+            ))
+            for name in api.SERVICES
+        ]
 
     def checks_done(self, results: Optional[list], error: Optional[Exception]) -> None:
         self.ui.btn_check_conn.setEnabled(True)
