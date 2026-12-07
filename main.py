@@ -1681,8 +1681,17 @@ class ExportWindow(ModeBarMixin, BaseWindow):
             warn(self, "Выберите хотя бы одну колонку")
             return
         ui.btn_export.setEnabled(False)
+        # Передаём фильтры только для маршрутов
+        filters = {}
+        if key == "routes":
+            # Попробуем получить фильтры из открытого каталога маршрутов, если он есть
+            from PySide6.QtWidgets import QApplication
+            for widget in QApplication.topLevelWidgets():
+                if hasattr(widget, "filters") and callable(widget.filters):
+                    filters = widget.filters()
+                    break
         run_async(services.export_data, self.exported, get_session(), key, columns,
-                  ui.comboFormat.currentText(), path)
+                  ui.comboFormat.currentText(), path, filters)
 
     def exported(self, written: Optional[list], error: Optional[Exception]) -> None:
         self.ui.btn_export.setEnabled(True)

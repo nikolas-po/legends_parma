@@ -468,7 +468,8 @@ EXPORT_FORMATS = ("CSV", "Excel", "JSON")
 FORMAT_EXTENSIONS = {"CSV": ".csv", "Excel": ".xlsx", "JSON": ".json"}
 
 
-def load_dataset(key: str) -> list[dict]:
+def load_dataset(key: str, filters: dict = None) -> list[dict]:
+    filters = filters or {}
     if key == "routes":
         return [
             {
@@ -477,7 +478,12 @@ def load_dataset(key: str) -> list[dict]:
                 "region": r["region"],
                 "rating": round(float(r["avg_rating"]), 1) if r["avg_rating"] else None,
             }
-            for r in RouteRepo.list()
+            for r in RouteRepo.list(
+                search=filters.get("search", ""),
+                route_type=filters.get("route_type", ""),
+                region=filters.get("region", ""),
+                show_deleted=filters.get("show_deleted", False)
+            )
         ]
     if key == "points":
         return [
@@ -532,9 +538,9 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
 
 
 def export_data(
-    session: Optional[Session], dataset: str, columns: list[str], fmt: str, path: str
+    session: Optional[Session], dataset: str, columns: list[str], fmt: str, path: str, filters: dict = None
 ) -> list[str]:
-    """Экспортирует выбранный набор данных (маршруты, точки или заповедники) в выбранный файл."""
+    """Экспортирует выбранный набор данных (маршруты, точки или заповедники) в выбранный файл с учётом фильтров."""
     session = require_user(session)
     if fmt not in EXPORT_FORMATS:
         raise ServiceError("Неизвестный формат файла")
@@ -543,7 +549,7 @@ def export_data(
     chosen = [c for c, _ in DATASETS[dataset]["columns"] if c in columns]
     if not chosen:
         raise ServiceError("Выберите хотя бы одну колонку")
-    rows = load_dataset(dataset)
+    rows = load_dataset(dataset, filters or {})
     if fmt == "CSV":
         content = _csv_bytes(chosen, rows)
     elif fmt == "Excel":
