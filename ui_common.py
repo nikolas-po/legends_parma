@@ -786,6 +786,7 @@ class ListWindow(BaseWindow):
 
     def __init__(self, ui_class: type):
         super().__init__(ui_class)
+        self.setMinimumSize(1024, 768)
         self._load_token = 0
         self._silent_reload = False
         self.ui.btnRetry.clicked.connect(self.reload)

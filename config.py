@@ -39,6 +39,10 @@ SQLITE_PATH = BASE_DIR / "data" / "local_cache.db"
 PHOTOS_DIR = BASE_DIR / "data" / "photos"
 UI_DIR = BASE_DIR / "ui"
 
+APP_VERSION = "1.0.0"
+GITHUB_REPO = os.getenv("LP_GITHUB_REPO", "nikolas-po/legends_parma")
+GITHUB_RELEASES_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+
 REGIONS = ("Республика Коми",)
 
 SOFT_DELETE_DAYS = 30

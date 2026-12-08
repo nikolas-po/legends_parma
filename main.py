@@ -791,10 +791,25 @@ LAST_ROUTE_FILTERS: dict[str, Any] = route_filter_preferences()
 LAST_SELECTED_ROUTE_IDS: list[int] = []
 
 
+def _on_update_checked(window, result, error):
+    """Колбэк фоновой проверки обновлений: показывает toast при наличии новой версии."""
+    if error is not None or result is None:
+        return
+    if result.get("has_update"):
+        latest = result.get("latest_version", "")
+        info(
+            window,
+            tr("Доступна новая версия {version}").format(version=latest),
+            tr("Обновление"),
+        )
+
+
 def open_main_window(source: QMainWindow) -> None:
     window = RouteDirectoryWindow()
     window.showMaximized()
     source.close()
+    # Фоновая проверка обновлений (не блокирует UI)
+    run_async(api.check_for_updates, lambda result, error: _on_update_checked(window, result, error))
 
 
 class RouteDirectoryWindow(ListWindow):
@@ -1991,6 +2006,7 @@ class ImportWindow(ModeBarMixin, BaseWindow):
 
     def __init__(self) -> None:
         super().__init__(Ui_Import)
+        self.setMinimumSize(1024, 768)
         ui = self.ui
         self._path: Optional[str] = None
         self._preview: Optional[dict] = None
@@ -2190,6 +2206,7 @@ class ExportWindow(ModeBarMixin, BaseWindow):
 
     def __init__(self) -> None:
         super().__init__(Ui_Export)
+        self.setMinimumSize(1024, 768)
         ui = self.ui
         self._checks = [ui.chkCol1, ui.chkCol2, ui.chkCol3, ui.chkCol4, ui.chkCol5, ui.chkCol6]
         self.progress = ui.progressExport
@@ -2823,6 +2840,7 @@ class SettingsWindow(BaseWindow):
     def __init__(self) -> None:
         services.require_admin(get_session())
         super().__init__(Ui_Settings)
+        self.setMinimumSize(1024, 768)
         ui = self.ui
         ui.input_api_key.setEchoMode(QLineEdit.EchoMode.Password)
         ui.input_ttl.setRange(60, 30 * 24 * 3600)

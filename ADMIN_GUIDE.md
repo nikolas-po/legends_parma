@@ -72,6 +72,84 @@ mysql.exe --host=127.0.0.1 --port=3306 --user=backup_user --password legends_par
 
 После восстановления проверьте доступность приложения и целостность данных. Не восстанавливайте копию поверх рабочей базы без предварительного резервного копирования текущего состояния.
 
+## Автоматическое резервное копирование (Windows)
+
+Система автоматического бэкапа на PowerShell. Скрипты расположены в `database/scripts/`, конфигурация — в `database/config/`. Задачи регистрируются в Windows Task Scheduler.
+
+### Режимы работы
+
+| Тип | Расписание | Что копируется | Хранение |
+|---|---|---|---|
+| **Ежедневный** | каждый день, 03:03 | Только БД (mysqldump) | 12 копий |
+| **Еженедельный** | среда, 03:03 | Файлы проекта + БД | 6 копий |
+| **Месячный** | 12-е число, 03:03 | Файлы + БД + конфигурация | 7 копий |
+
+### Требования
+
+- Windows 10+
+- PowerShell 5.1+
+- mysqldump в PATH
+- tar в PATH (встроен в Windows 10 1803+)
+
+### Установка
+
+```powershell
+# 1. Скопировать шаблон секретов
+Copy-Item database\config\secrets.conf.example database\config\secrets.conf
+
+# 2. Заполнить пароли
+notepad database\config\secrets.conf
+
+# 3. Настроить backup.conf (пути, параметры БД)
+notepad database\config\backup.conf
+
+# 4. Зарегистрировать задачи в Task Scheduler
+powershell -ExecutionPolicy Bypass -File database\scripts\setup_schedule.ps1
+```
+
+### Шифрование
+
+- Если задан `GPG_PASSPHRASE` в `secrets.conf` — используется **AES-256** (.NET)
+- Если пароль пуст — используется **DPAPI Windows** (шифрование привязано к учётной записи)
+
+### Удалённое хранилище
+
+В `backup.conf` задайте `REMOTE_PATH` — путь для дублирования бэкапов:
+
+```ini
+# Сетевой диск (SMB)
+REMOTE_PATH=\\server\backups\legends-parma
+
+# Локальный облачный клиент (OneDrive, Яндекс.Диск)
+REMOTE_PATH=D:\OneDrive\backups\legends-parma
+```
+
+Если `REMOTE_PATH` пуст — бэкапы хранятся только локально.
+
+### Восстановление
+
+```powershell
+# Только БД (daily)
+.\database\scripts\restore.ps1 -Type daily -BackupFile "C:\path\to\backup.encrypted"
+
+# Файлы + БД (weekly)
+.\database\scripts\restore.ps1 -Type weekly -BackupFile "C:\path\to\backup.encrypted"
+
+# Файлы + БД + конфиг (monthly)
+.\database\scripts\restore.ps1 -Type monthly -BackupFile "C:\path\to\backup.encrypted"
+```
+
+### Ротация
+
+```powershell
+.\database\scripts\rotate.ps1 -Type daily    # ротация только daily
+.\database\scripts\rotate.ps1 -Type all      # ротация всех типов
+```
+
+### Логирование и метрики
+
+Все операции пишутся в `%LOCALAPPDATA%\LegendsParma\backups\logs\backup.log`. После каждого бэкапа создаётся JSON-файл метрик (`metrics_daily.json`, `metrics_weekly.json`, `metrics_monthly.json`) с длительностью, размером и статусом.
+
 ## Индексы и планы запросов
 
 Схема содержит индексы для поиска маршрутов, фильтров, внешних ключей, статусов туров и журнала аудита. План конкретного запроса при необходимости можно проверить командой `EXPLAIN` в MySQL-клиенте.

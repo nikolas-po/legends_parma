@@ -20,8 +20,10 @@ import requests.adapters
 
 from localization import tr
 from config import (
+    APP_VERSION,
     DEFAULT_TIMEOUT,
     DEFAULT_TTL,
+    GITHUB_RELEASES_URL,
     MAP_TILE_SOURCES,
     MAP_TILES_URL,
     OPENWEATHER_KEY,
@@ -933,3 +935,85 @@ def process_queue(services: Optional[set[str]] = None, limit: int = 50) -> list[
     if any(item["status"] == STATUS_DONE for item in results):
         set_setting("last_sync_success", datetime.now().strftime(DISPLAY_FORMAT))
     return results
+
+
+def _parse_version(text: str) -> tuple[int, ...]:
+    """Разбирает строку версии в кортеж чисел для сравнения."""
+    cleaned = (text or "").strip().lstrip("vV")
+    parts: list[int] = []
+    for chunk in re.split(r"[.\-+]", cleaned):
+        try:
+            parts.append(int(chunk))
+        except ValueError:
+            break
+    return tuple(parts) or (0,)
+
+
+def check_for_updates(force: bool = False) -> dict:
+    """Проверяет наличие новой версии на GitHub Releases.
+
+    Возвращает dict с ключами:
+      - has_update: bool — есть ли новая версия
+      - current_version: str — текущая версия приложения
+      - latest_version: str — последняя опубликованная версия
+      - download_url: str — ссылка на скачивание релиза
+      - release_notes: str — краткое описание релиза
+
+    При недоступном API или ошибке возвращает ``{"has_update": False, ...}``.
+    Результат кешируется на 6 часов, чтобы не дергать GitHub при каждом запуске.
+    """
+    cached_until = get_setting("update_check_until", "")
+    if not force and cached_until:
+        try:
+            until = datetime.strptime(cached_until, "%Y-%m-%d %H:%M:%S")
+            if datetime.now() < until:
+                cached_payload = get_setting("update_check_result", "")
+                if cached_payload:
+                    return json.loads(cached_payload)
+        except (ValueError, json.JSONDecodeError):
+            pass
+
+    result: dict = {
+        "has_update": False,
+        "current_version": APP_VERSION,
+        "latest_version": APP_VERSION,
+        "download_url": "",
+        "release_notes": "",
+    }
+    try:
+        timeout = min(DEFAULT_TIMEOUT, 5)
+        response = requests.get(
+            GITHUB_RELEASES_URL,
+            headers={"Accept": "application/vnd.github+json", "User-Agent": USER_AGENT},
+            timeout=timeout,
+        )
+        if response.status_code != 200:
+            log.info("Проверка обновлений: HTTP %s", response.status_code)
+            return result
+        data = response.json()
+        tag = (data.get("tag_name") or "").strip()
+        if not tag:
+            return result
+        latest = _parse_version(tag)
+        current = _parse_version(APP_VERSION)
+        if latest > current:
+            assets = data.get("assets") or []
+            download = assets[0]["browser_download_url"] if assets else (
+                data.get("html_url") or ""
+            )
+            result.update(
+                has_update=True,
+                latest_version=tag,
+                download_url=download,
+                release_notes=(data.get("body") or "")[:500],
+            )
+            log.info("Доступна новая версия: %s (текущая %s)", tag, APP_VERSION)
+        # Кешируем результат на 6 часов
+        set_setting(
+            "update_check_until",
+            (datetime.now() + timedelta(hours=6)).strftime("%Y-%m-%d %H:%M:%S"),
+        )
+        set_setting("update_check_result", json.dumps(result))
+    except Exception as exc:
+        log.warning("Ошибка проверки обновлений: %s", exc)
+    return result

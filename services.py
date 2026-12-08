@@ -1188,10 +1188,24 @@ def _check_reserves(rows: list[dict], errors: list) -> tuple[list[dict], int]:
     return records, duplicates
 
 
+IMPORT_CHUNK_SIZE = 5000  # размер пакета для пакетной обработки больших файлов (до 100 000+ записей)
+
+
+def _iter_chunks(seq: list, chunk_size: int):
+    """Ленивый итератор по чанкам фиксированного размера."""
+    for i in range(0, len(seq), chunk_size):
+        yield seq[i:i + chunk_size]
+
+
 def import_data(
-    session: Optional[Session], path: str, dataset: str, mapping: Optional[dict[str, str]] = None
+    session: Optional[Session], path: str, dataset: str, mapping: Optional[dict[str, str]] = None,
+    progress_callback=None,
 ) -> ImportResult:
-    """Импортирует файл одной транзакцией. При любой ошибке данные не изменяются."""
+    """Импортирует файл транзакционно с пакетной обработкой до 100 000+ записей.
+
+    Обработка идёт чанками по IMPORT_CHUNK_SIZE записей. При любой ошибке
+    все изменения откатываются (единая транзакция).
+    """
     session = require_user(session)
     if dataset not in IMPORT_REQUIRED:
         raise ServiceError("Неизвестный набор данных")
@@ -1233,15 +1247,25 @@ def import_data(
         )
         return result
 
+    # Пакетная обработка: разбиваем на чанки по IMPORT_CHUNK_SIZE.
+    # Вся операция в одной транзакции — откат при ошибке в любом чанке.
+    total_added = total_updated = total_skipped = 0
+    total_chunks = max(1, math.ceil(len(records) / IMPORT_CHUNK_SIZE))
     try:
-        if dataset == "routes":
-            added, updated, skipped = ImportRepo.routes(
-                records, session.user_id, session.is_admin
-            )
-        elif dataset == "points":
-            added, updated, skipped = ImportRepo.points(records)
-        else:
-            added, updated, skipped = ImportRepo.reserves(records)
+        for chunk_idx, chunk in enumerate(_iter_chunks(records, IMPORT_CHUNK_SIZE), start=1):
+            if dataset == "routes":
+                added, updated, skipped = ImportRepo.routes(
+                    chunk, session.user_id, session.is_admin
+                )
+            elif dataset == "points":
+                added, updated, skipped = ImportRepo.points(chunk)
+            else:
+                added, updated, skipped = ImportRepo.reserves(chunk)
+            total_added += added
+            total_updated += updated
+            total_skipped += skipped
+            if progress_callback is not None:
+                progress_callback(chunk_idx, total_chunks, len(chunk))
     except ImportPermissionError as exc:
         result.errors = [(exc.line, "name", str(exc))]
         AuditRepo.log(
@@ -1256,11 +1280,13 @@ def import_data(
         )
         return result
 
-    result.added, result.updated, result.skipped = added, updated, skipped + duplicates
+    result.added = total_added
+    result.updated = total_updated
+    result.skipped = total_skipped + duplicates
     AuditRepo.log(
         "Импорт данных", "Успех", session.user_id, file_name,
         f"{DATASETS[dataset]['title']}: добавлено {result.added}, обновлено {result.updated}, "
-        f"пропущено {result.skipped}",
+        f"пропущено {result.skipped} ({total_chunks} пакет(ов) по {IMPORT_CHUNK_SIZE})",
     )
     return result
 
