@@ -391,10 +391,13 @@ class LoginWindow(ThemedWindow):
         ui.languageCombo.setCurrentIndex(0 if current_language() == "ru" else 1)
         ui.languageCombo.currentIndexChanged.connect(self.change_language)
         ui.passw_in.setEchoMode(QLineEdit.EchoMode.Password)
-        remembered = services.remembered_login()
+        remembered_login, remembered_password = services.remembered_credentials()
+        remembered = remembered_login
         if remembered:
             ui.login_in.setText(remembered)
             ui.checkBox_remember.setChecked(True)
+        if remembered_password:
+            ui.passw_in.setText(remembered_password)
         ui.login_btn.clicked.connect(self.do_login)
         ui.login_in.returnPressed.connect(ui.passw_in.setFocus)
         ui.passw_in.returnPressed.connect(self.do_login)
@@ -461,8 +464,11 @@ class LoginWindow(ThemedWindow):
             return
         mark_invalid(ui.login_in, False)
         mark_invalid(ui.passw_in, False)
+        if ui.checkBox_remember.isChecked():
+            services.remember_credentials(ui.login_in.text().strip(), ui.passw_in.text())
+        else:
+            services.remember_credentials(None, None)
         ui.passw_in.clear()
-        services.remember_login(ui.login_in.text().strip() if ui.checkBox_remember.isChecked() else None)
         open_main_window(self)
 
     def do_guest(self) -> None:

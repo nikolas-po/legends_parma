@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import csv
 import hashlib
 import html
@@ -319,6 +320,34 @@ def remember_login(login: Optional[str]) -> None:
         set_setting("remember_login", login)
     else:
         delete_setting("remember_login")
+
+
+def remembered_credentials() -> tuple[str, str]:
+    """Возвращает сохранённые для входа данные; пароль хранится только в защищённом DPAPI-виде."""
+    login = get_setting("remember_login", "")
+    protected_password = get_setting("remember_password", "")
+    if not login or not protected_password:
+        return login, ""
+    try:
+        password = unprotect_secret(protected_password)
+    except (binascii.Error, OSError, RuntimeError, ValueError):
+        delete_setting("remember_password")
+        return login, ""
+    return login, password
+
+
+def remember_credentials(login: Optional[str], password: Optional[str]) -> None:
+    if login:
+        set_setting("remember_login", login)
+    else:
+        delete_setting("remember_login")
+    if login and password:
+        try:
+            set_setting("remember_password", protect_secret(password))
+        except (OSError, RuntimeError, ValueError):
+            delete_setting("remember_password")
+    else:
+        delete_setting("remember_password")
 
 
 def _clean(value: Optional[str]) -> str:
