@@ -14,7 +14,7 @@ if (-not $isAdmin) {
     Write-Host "Требуются права администратора. Запрашиваю..." -ForegroundColor Yellow
     Write-Host "Появится окно UAC - нажми 'Да'" -ForegroundColor Yellow
     Start-Sleep -Seconds 1
-
+    
     # Перезапуск от администратора
     $scriptPath = $MyInvocation.MyCommand.Path
     Start-Process powershell.exe -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`""
@@ -100,6 +100,6 @@ Write-Host ""
 Write-Host "Все задачи зарегистрированы!" -ForegroundColor Green
 Write-Host "Управление: taskschd.msc или schtasks /query /tn `"LegendsParma-Backup-*`""
 Write-Host ""
-Write-Host "Окно закроется через 1 секунд..." -ForegroundColor Gray
+Write-Host "Окно закроется через 5 секунд..." -ForegroundColor Gray
 
-Start-Sleep -Seconds 1
+Start-Sleep -Seconds 5

@@ -179,7 +179,8 @@ function Backup-Database {
         }
         
         $size = (Get-Item $dumpFile).Length
-        Write-BackupLog "INFO" "Дамп создан: $([math]::Round($size/1MB, 1)) МБ"
+        $sizeStr = if ($size -gt 1MB) { "$([math]::Round($size/1MB, 1)) МБ" } else { "$([math]::Round($size/1KB, 1)) КБ" }
+        Write-BackupLog "INFO" "Дамп создан: $sizeStr"
     } finally {
         Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue
     }
@@ -198,11 +199,13 @@ function Backup-ProjectFiles {
     
     New-Item -ItemType Directory -Path $projectDir -Force | Out-Null
     
-    # Исключаем: venv, __pycache__, data, .git, node_modules
-    # Исключаем файлы: *.pyc, *.log, .env
-    robocopy $global:Config.PROJECT_FILES $projectDir /MIR /XD venv .venv __pycache__ data .git node_modules /XF *.pyc *.log .env /NFL /NDL /NJH /NJS | Out-Null
+    # Исключаем папки: venv, build, release, dist, __pycache__, data, .git, node_modules, .pytest_cache
+    # Исключаем файлы: *.pyc, *.log, .env, *.exe (сборки)
+    $excludeDirs = "/XD venv .venv build release dist __pycache__ .pytest_cache data .git node_modules"
+    $excludeFiles = "/XF *.pyc *.log .env *.exe *.dll *.spec"
+    robocopy $global:Config.PROJECT_FILES $projectDir /MIR $excludeDirs $excludeFiles /NFL /NDL /NJH /NJS | Out-Null
     
-    Write-BackupLog "INFO" "Файлы скопированы"
+    Write-BackupLog "INFO" "Файлы скопированы (исключены venv, build, dist, release и др.)"
 }
 
 # Копирование конфигурации Windows
@@ -247,7 +250,8 @@ function Create-ZipArchive {
     }
     
     $size = (Get-Item $ArchivePath).Length
-    Write-BackupLog "INFO" "Архив создан: $([math]::Round($size/1MB, 1)) МБ"
+    $sizeStr = if ($size -gt 1MB) { "$([math]::Round($size/1MB, 1)) МБ" } else { "$([math]::Round($size/1KB, 1)) КБ" }
+    Write-BackupLog "INFO" "Архив создан: $sizeStr"
 }
 
 # Загрузка бэкапа в облако
@@ -356,7 +360,8 @@ function Encrypt-Backup {
     
     Remove-Item $InputFile -Force
     $size = (Get-Item $encryptedFile).Length
-    Write-BackupLog "INFO" "Зашифрованный файл: $([math]::Round($size/1MB, 1)) МБ"
+    $sizeStr = if ($size -gt 1MB) { "$([math]::Round($size/1MB, 1)) МБ" } else { "$([math]::Round($size/1KB, 1)) КБ" }
+    Write-BackupLog "INFO" "Зашифрованный файл: $sizeStr"
     
     return $encryptedFile
 }
@@ -421,7 +426,7 @@ function Finish-Metrics {
     $global:Metrics.end_time = $endTime
     $global:Metrics.duration_seconds = $duration
     $global:Metrics.file_size_bytes = $fileSize
-    $global:Metrics.file_size_human = "$([math]::Round($fileSize/1MB, 1)) MB"
+    $global:Metrics.file_size_human = if ($fileSize -gt 1MB) { "$([math]::Round($fileSize/1MB, 1)) MB" } else { "$([math]::Round($fileSize/1KB, 1)) KB" }
     $global:Metrics.timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
     
     if ($global:Config -and $global:Config.BACKUP_ROOT) {
