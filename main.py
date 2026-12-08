@@ -440,7 +440,7 @@ class LoginWindow(ThemedWindow):
         ui = self.ui
         if error is not None:
             if isinstance(error, DatabaseError):
-                if "database/add_totp_columns.sql" in str(error):
+                if "Структура базы данных не соответствует текущей версии приложения" in str(error):
                     self.show_error(error_text(error))
                     return
                 if confirm(self, f"{error}.\nДанные не изменены.", "Нет подключения к базе данных",
