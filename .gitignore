@@ -228,3 +228,7 @@ __marimo__/
 data/
 *.db
 .env
+
+# Сборка и релиз
+release/
+*.exe
