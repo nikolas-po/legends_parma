@@ -1,158 +1,101 @@
-# Восстановление из резервной копии «Легенды Пармы» (Windows)
+﻿# Восстановление из бэкапа "Легенды Пармы" (Windows)
 
 param(
-    [Parameter(Mandatory)]
-    [ValidateSet("daily", "weekly", "monthly")]
-    [string]$Type,
-    
-    [Parameter(Mandatory)]
+    [Parameter(Mandatory=$true)]
     [string]$BackupFile,
     
-    [string]$RestoreDir = "$env:TEMP\legends-parma-restore"
+    [switch]$RestoreDB,
+    [switch]$RestoreFiles,
+    [switch]$Decrypt
 )
 
 $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $ScriptDir "backup_core.ps1")
 
-function Restore-Database {
-    param([string]$SqlFile)
-    
-    Write-BackupLog "INFO" "Восстановление БД: $($global:Config.DB_NAME)"
-    
-    $env:MYSQL_PWD = $global:Config.DB_PASSWORD
-    try {
-        & mysql --host=$global:Config.DB_HOST `
-                --port=$global:Config.DB_PORT `
-                --user=$global:Config.DB_USER `
-                --default-character-set=utf8mb4 `
-                $global:Config.DB_NAME `
-                --execute="source $SqlFile" 2>&1 | Out-Null
-        
-        if ($LASTEXITCODE -ne 0) {
-            throw "Ошибка восстановления БД"
-        }
-    }
-    finally {
-        Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue
-    }
-    
-    Write-BackupLog "INFO" "БД восстановлена"
-}
+$global:Config = Load-BackupConfig
 
-function Restore-ProjectFiles {
-    param([string]$SourceDir)
-    
-    $projectFilesDir = Join-Path $SourceDir "project_files"
-    if (-not (Test-Path $projectFilesDir)) {
-        Write-BackupLog "WARN" "В бэкапе нет файлов проекта"
-        return
-    }
-    
-    Write-BackupLog "INFO" "Восстановление файлов: $projectFilesDir → $($global:Config.PROJECT_FILES)"
-    New-Item -ItemType Directory -Path $global:Config.PROJECT_FILES -Force | Out-Null
-    robocopy $projectFilesDir $global:Config.PROJECT_FILES /MIR /NFL /NDL /NJH /NJS | Out-Null
-    Write-BackupLog "INFO" "Файлы восстановлены"
-}
+Write-Host "Восстановление из: $BackupFile" -ForegroundColor Cyan
 
-function Decrypt-Backup {
-    param([string]$InputFile)
-    
-    $outputFile = $InputFile -replace '\.encrypted$', ''
-    Write-BackupLog "INFO" "Расшифровка: $InputFile"
+# Расшифровка если нужно
+if ($BackupFile -match "\.encrypted$") {
+    Write-Host "Расшифровка..." -ForegroundColor Yellow
     
     $password = $global:Config.GPG_PASSPHRASE
     if ([string]::IsNullOrWhiteSpace($password)) {
-        # DPAPI — привязка к учётной записи Windows
-        Copy-Item $InputFile $outputFile
-        cipher /d $outputFile | Out-Null
-    }
-    else {
-        # AES-256
-        $aes = [System.Security.Cryptography.Aes]::Create()
-        $aes.KeySize = 256
-        $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
-        
-        $pdb = [System.Security.Cryptography.Rfc2898DeriveBytes]::new(
-            $password, 
-            [System.Text.Encoding]::UTF8.GetBytes("LegendsParmaBackup"), 
-            100000
-        )
-        $aes.Key = $pdb.GetBytes(32)
-        
-        $inputStream = [System.IO.File]::OpenRead($InputFile)
-        $aes.IV = $pdb.GetBytes(16)
-        
-        $outputStream = [System.IO.File]::Create($outputFile)
-        $cryptoStream = [System.Security.Cryptography.CryptoStream]::new(
-            $inputStream, $aes.CreateDecryptor(), [System.Security.Cryptography.CryptoStreamMode]::Read
-        )
-        
-        $cryptoStream.CopyTo($outputStream)
-        
-        $inputStream.Close()
-        $outputStream.Close()
-        $cryptoStream.Close()
+        throw "GPG_PASSPHRASE не задан в secrets.conf"
     }
     
-    Write-BackupLog "INFO" "Файл расшифрован: $outputFile"
-    return $outputFile
+    $decryptedFile = $BackupFile -replace '\.encrypted$', ''
+    
+    $aes = [System.Security.Cryptography.Aes]::Create()
+    $aes.KeySize = 256
+    $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
+    
+    $pdb = [System.Security.Cryptography.Rfc2898DeriveBytes]::new(
+        $password,
+        [System.Text.Encoding]::UTF8.GetBytes("LegendsParmaBackup"),
+        100000
+    )
+    $aes.Key = $pdb.GetBytes(32)
+    $aes.IV = $pdb.GetBytes(16)
+    
+    $inputStream = [System.IO.File]::OpenRead($BackupFile)
+    $outputStream = [System.IO.File]::Create($decryptedFile)
+    $cryptoStream = [System.Security.Cryptography.CryptoStream]::new(
+        $outputStream, $aes.CreateDecryptor(), [System.Security.Cryptography.CryptoStreamMode]::Read
+    )
+    
+    $inputStream.CopyTo($cryptoStream)
+    
+    $inputStream.Close()
+    $outputStream.Close()
+    $cryptoStream.Close()
+    
+    $BackupFile = $decryptedFile
+    Write-Host "Расшифровано: $BackupFile" -ForegroundColor Green
 }
 
-try {
-    $global:Config = Load-BackupConfig
-    
-    if (-not (Test-Path $BackupFile)) {
-        throw "Файл бэкапа не найден: $BackupFile"
-    }
-    
-    Write-BackupLog "INFO" "=== ВОССТАНОВЛЕНИЕ ==="
-    Write-BackupLog "INFO" "Тип: $Type, Файл: $BackupFile"
-    
-    New-Item -ItemType Directory -Path $RestoreDir -Force | Out-Null
-    
-    # Расшифровка
-    $decryptedFile = $BackupFile
-    if ($BackupFile -like "*.encrypted") {
-        $decryptedFile = Decrypt-Backup $BackupFile
-    }
-    
-    # Распаковка
-    $extractDir = Join-Path $RestoreDir "extracted"
-    if ($decryptedFile -like "*.zip") {
-        Write-BackupLog "INFO" "Распаковка: $decryptedFile → $extractDir"
-        New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
-        Expand-Archive -Path $decryptedFile -DestinationPath $extractDir -Force
+# Извлечение ZIP
+$tempDir = Join-Path $env:TEMP "legends-parma-restore-$(Get-Date -Format 'yyyyMMdd_HHmmss')"
+New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
+
+Write-Host "Извлечение архива..." -ForegroundColor Yellow
+Expand-Archive -Path $BackupFile -DestinationPath $tempDir -Force
+
+# Восстановление БД
+if ($RestoreDB -or (-not $RestoreFiles)) {
+    $sqlFiles = Get-ChildItem $tempDir -Recurse -Filter "*.sql"
+    if ($sqlFiles) {
+        Write-Host "Восстановление базы данных: $($global:Config.DB_NAME)" -ForegroundColor Yellow
         
-        $dataDir = (Get-ChildItem $extractDir -Directory | Select-Object -First 1).FullName
-    }
-    else {
-        $dataDir = $RestoreDir
-        Copy-Item $decryptedFile $dataDir
-    }
-    
-    # Восстановление по типу
-    switch ($Type) {
-        "daily" {
-            $sqlFile = Get-ChildItem $dataDir -Recurse -Filter "*.sql" | Select-Object -First 1
-            if (-not $sqlFile) { throw "SQL-файл не найден" }
-            Restore-Database $sqlFile.FullName
-        }
-        "weekly" {
-            Restore-ProjectFiles $dataDir
-            $sqlFile = Get-ChildItem $dataDir -Recurse -Filter "*.sql" | Select-Object -First 1
-            if ($sqlFile) { Restore-Database $sqlFile.FullName }
-        }
-        "monthly" {
-            Restore-ProjectFiles $dataDir
-            $sqlFile = Get-ChildItem $dataDir -Recurse -Filter "*.sql" | Select-Object -First 1
-            if ($sqlFile) { Restore-Database $sqlFile.FullName }
+        $env:MYSQL_PWD = $global:Config.DB_PASSWORD
+        try {
+            & mysql `
+                --host=$global:Config.DB_HOST `
+                --port=$global:Config.DB_PORT `
+                --user=$global:Config.DB_USER `
+                $global:Config.DB_NAME `
+                -e "source $($sqlFiles[0].FullName)"
+            
+            Write-Host "База данных восстановлена!" -ForegroundColor Green
+        } finally {
+            Remove-Item Env:\MYSQL_PWD -ErrorAction SilentlyContinue
         }
     }
-    
-    Write-BackupLog "INFO" "=== ВОССТАНОВЛЕНИЕ ЗАВЕРШЕНО ==="
 }
-catch {
-    Write-BackupLog "ERROR" $_.Exception.Message
-    exit 1
+
+# Восстановление файлов
+if ($RestoreFiles) {
+    $projectDir = Join-Path $tempDir "project_files"
+    if (Test-Path $projectDir) {
+        Write-Host "Восстановление файлов в: $($global:Config.PROJECT_FILES)" -ForegroundColor Yellow
+        robocopy $projectDir $global:Config.PROJECT_FILES /MIR /NFL /NDL /NJH /NJS | Out-Null
+        Write-Host "Файлы восстановлены!" -ForegroundColor Green
+    }
 }
+
+# Очистка
+Remove-Item $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+
+Write-Host "Восстановление завершено!" -ForegroundColor Green

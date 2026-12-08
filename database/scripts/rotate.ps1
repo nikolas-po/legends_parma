@@ -1,7 +1,6 @@
-# Ротация старых бэкапов «Легенды Пармы» (Windows)
+﻿# Ротация старых бэкапов "Легенды Пармы" (Windows)
 
 param(
-    [ValidateSet("daily", "weekly", "monthly", "all")]
     [string]$Type = "all"
 )
 
@@ -9,25 +8,24 @@ $ErrorActionPreference = "Stop"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $ScriptDir "backup_core.ps1")
 
-try {
-    $global:Config = Load-BackupConfig
-    
-    Write-BackupLog "INFO" "=== РОТАЦИЯ БЭКАПОВ (тип: $Type) ==="
-    
-    switch ($Type) {
-        "daily"   { Rotate-Backups "daily"   ([int]$global:Config.RETENTION_DAILY) }
-        "weekly"  { Rotate-Backups "weekly"  ([int]$global:Config.RETENTION_WEEKLY) }
-        "monthly" { Rotate-Backups "monthly" ([int]$global:Config.RETENTION_MONTHLY) }
-        "all" {
-            Rotate-Backups "daily"   ([int]$global:Config.RETENTION_DAILY)
-            Rotate-Backups "weekly"  ([int]$global:Config.RETENTION_WEEKLY)
-            Rotate-Backups "monthly" ([int]$global:Config.RETENTION_MONTHLY)
-        }
+$global:Config = Load-BackupConfig
+
+$types = @()
+if ($Type -eq "all") {
+    $types = @("daily", "weekly", "monthly")
+} else {
+    $types = @($Type)
+}
+
+foreach ($t in $types) {
+    $retention = switch ($t) {
+        "daily" { [int]$global:Config.RETENTION_DAILY }
+        "weekly" { [int]$global:Config.RETENTION_WEEKLY }
+        "monthly" { [int]$global:Config.RETENTION_MONTHLY }
     }
     
-    Write-BackupLog "INFO" "=== РОТАЦИЯ ЗАВЕРШЕНА ==="
+    Write-Host "Ротация $t бэкапов (храним $retention)..." -ForegroundColor Cyan
+    Rotate-Backups $t $retention
 }
-catch {
-    Write-BackupLog "ERROR" $_.Exception.Message
-    exit 1
-}
+
+Write-Host "Ротация завершена!" -ForegroundColor Green

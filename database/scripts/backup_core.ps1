@@ -1,4 +1,4 @@
-# Ядро системы резервного копирования "Легенды Пармы" (Windows)
+﻿# Ядро системы резервного копирования "Легенды Пармы" (Windows)
 
 param()
 
@@ -31,7 +31,7 @@ function Load-BackupConfig {
     $secretsPath = Join-Path $ConfigDir "secrets.conf"
     
     if (-not (Test-Path $secretsPath)) {
-        throw "Файл секретов не найден: $secretsPath`nВыполните: Copy-Item secrets.conf.example secrets.conf`nЗатем заполните пароли в secrets.conf"
+        throw "Файл секретов не найден: $secretsPath`nВыполните: Copy-Item secrets.conf.example secrets.conf`nЗатем заполните пароли"
     }
     
     Get-Content $secretsPath -Encoding UTF8 | ForEach-Object {
@@ -65,17 +65,26 @@ function Load-BackupConfig {
     return $config
 }
 
-# Логирование
+# Логирование с retry (решает конфликт при одновременной записи)
 function Write-BackupLog {
     param([string]$Level, [string]$Message)
     
     $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
     $logLine = "[$timestamp] [$Level] $Message"
     
-    # Запись в файл (если Config загружен)
+    # Запись в файл с retry (5 попыток)
     if ($global:Config -and $global:Config.BACKUP_ROOT) {
         $logFile = Join-Path $global:Config.BACKUP_ROOT "logs\backup.log"
-        Add-Content -Path $logFile -Value $logLine -Encoding UTF8
+        $retryCount = 0
+        while ($retryCount -lt 5) {
+            try {
+                Add-Content -Path $logFile -Value $logLine -Encoding UTF8
+                break
+            } catch {
+                $retryCount++
+                Start-Sleep -Milliseconds 200
+            }
+        }
     }
     
     if ($Level -eq "ERROR") {
@@ -89,30 +98,26 @@ function Write-BackupLog {
 
 # Поиск mysqldump
 function Find-MySQLDump {
-    # Если путь задан в конфиге
     $configPath = $global:Config.MYSQLDUMP_PATH
     if (-not [string]::IsNullOrWhiteSpace($configPath) -and (Test-Path $configPath)) {
         return $configPath
     }
     
-    # Если mysqldump в PATH
     $inPath = Get-Command mysqldump -ErrorAction SilentlyContinue
     if ($inPath) {
         return $inPath.Source
     }
     
-    # Автопоиск в типовых местах
     $searchPaths = @(
         "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysqldump.exe",
         "C:\Program Files\MySQL\MySQL Server 8.4\bin\mysqldump.exe",
-        "C:\Program Files\MySQL\MySQL Server 5.7\bin\mysqldump.exe",
         "C:\Program Files (x86)\MySQL\MySQL Server 8.0\bin\mysqldump.exe",
         "C:\xampp\mysql\bin\mysqldump.exe",
         "C:\wamp64\bin\mysql\mysql8.0.31\bin\mysqldump.exe",
         "C:\mariadb\bin\mysqldump.exe"
     )
     
-    # Поиск в OpenServer (все варианты)
+    # Поиск в OpenServer
     if (Test-Path "C:\OSPanel") {
         Get-ChildItem "C:\OSPanel\modules" -Directory -Recurse -Depth 3 -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "mysql|mariadb|database" } | ForEach-Object {
             $dump = Join-Path $_.FullName "bin\mysqldump.exe"
@@ -139,19 +144,18 @@ function Backup-Database {
     $dumpFile = Join-Path $TargetDir "$($global:Config.DB_NAME).sql"
     Write-BackupLog "INFO" "Дамп БД: $($global:Config.DB_NAME)"
     
-    # Поиск mysqldump
     $mysqldumpExe = Find-MySQLDump
     if (-not $mysqldumpExe) {
-        throw "mysqldump не найден. Укажите путь в backup.conf: MYSQLDUMP_PATH=C:\path\to\mysqldump.exe"
+        throw "mysqldump не найден. Укажите MYSQLDUMP_PATH в backup.conf"
     }
     
-    $env:MYSQL_PWD = $global:Config.DB_PASSWORD
-    
-    # Выносим параметры в переменные (PowerShell 5.1 не парсит $hash.property в строках)
+    # Выносим переменные для PowerShell 5.1
     $dbHost = $global:Config.DB_HOST
     $dbPort = $global:Config.DB_PORT
     $dbUser = $global:Config.DB_USER
     $dbName = $global:Config.DB_NAME
+    
+    $env:MYSQL_PWD = $global:Config.DB_PASSWORD
     
     try {
         $errorOutput = ""
@@ -171,11 +175,11 @@ function Backup-Database {
             }
         
         if ($LASTEXITCODE -ne 0) {
-            throw "mysqldump ошибка (код $LASTEXITCODE): $errorOutput"
+            throw "Ошибка mysqldump (код $LASTEXITCODE): $errorOutput"
         }
         
         if (-not (Test-Path $dumpFile) -or (Get-Item $dumpFile).Length -eq 0) {
-            throw "Файл дампа пуст или не создан. Проверьте лог выше."
+            throw "Файл дампа пуст или не создан"
         }
         
         $size = (Get-Item $dumpFile).Length
@@ -199,8 +203,8 @@ function Backup-ProjectFiles {
     
     New-Item -ItemType Directory -Path $projectDir -Force | Out-Null
     
-    # Исключаем папки: venv, build, release, dist, __pycache__, data, .git, node_modules, .pytest_cache
-    # Исключаем файлы: *.pyc, *.log, .env, *.exe (сборки)
+    # Исключаем: venv, build, release, dist, __pycache__, data, .git, node_modules, .pytest_cache
+    # Исключаем файлы: *.pyc, *.log, .env, *.exe, *.dll, *.spec
     $excludeDirs = "/XD venv .venv build release dist __pycache__ .pytest_cache data .git node_modules"
     $excludeFiles = "/XF *.pyc *.log .env *.exe *.dll *.spec"
     robocopy $global:Config.PROJECT_FILES $projectDir /MIR $excludeDirs $excludeFiles /NFL /NDL /NJH /NJS | Out-Null
@@ -208,7 +212,7 @@ function Backup-ProjectFiles {
     Write-BackupLog "INFO" "Файлы скопированы (исключены venv, build, dist, release и др.)"
 }
 
-# Копирование конфигурации Windows
+# Копирование системной конфигурации Windows
 function Backup-SystemConfig {
     param([string]$TargetDir)
     
@@ -236,7 +240,7 @@ function Backup-SystemConfig {
     Write-BackupLog "INFO" "Системная конфигурация скопирована"
 }
 
-# Архивация ZIP
+# Создание ZIP-архива
 function Create-ZipArchive {
     param([string]$SourceDir, [string]$ArchivePath)
     
@@ -254,7 +258,7 @@ function Create-ZipArchive {
     Write-BackupLog "INFO" "Архив создан: $sizeStr"
 }
 
-# Загрузка бэкапа в облако
+# Загрузка в облачное хранилище
 function Upload-ToCloud {
     param([string]$FilePath, [string]$BackupType)
     
@@ -279,7 +283,7 @@ function Upload-ToCloud {
             if ($LASTEXITCODE -eq 0) {
                 Write-BackupLog "INFO" "Бэкап загружен в Google Drive"
             } else {
-                Write-BackupLog "ERROR" "rclone ошибка: $LASTEXITCODE"
+                Write-BackupLog "ERROR" "Ошибка rclone: $LASTEXITCODE"
             }
         } catch {
             Write-BackupLog "ERROR" "Ошибка загрузки в Google Drive: $($_.Exception.Message)"
@@ -324,13 +328,13 @@ function Encrypt-Backup {
         return $InputFile
     }
     
-    $encryptedFile = "$InputFile.encrypted"
-    Write-BackupLog "INFO" "Шифрование: $(Split-Path -Leaf $InputFile)"
-    
     if ([string]::IsNullOrWhiteSpace($password)) {
         Write-BackupLog "INFO" "Шифрование отключено (GPG_PASSPHRASE не задан)"
         return $InputFile
     }
+    
+    $encryptedFile = "$InputFile.encrypted"
+    Write-BackupLog "INFO" "Шифрование: $(Split-Path -Leaf $InputFile)"
     
     # AES-256 шифрование
     $aes = [System.Security.Cryptography.Aes]::Create()
@@ -406,7 +410,6 @@ function Start-Metrics {
 function Finish-Metrics {
     param([string]$Status, [string]$FilePath = "")
     
-    # Защита от null Metrics
     if (-not $global:Metrics) {
         $global:Metrics = @{
             backup_type = "unknown"
@@ -426,7 +429,7 @@ function Finish-Metrics {
     $global:Metrics.end_time = $endTime
     $global:Metrics.duration_seconds = $duration
     $global:Metrics.file_size_bytes = $fileSize
-    $global:Metrics.file_size_human = if ($fileSize -gt 1MB) { "$([math]::Round($fileSize/1MB, 1)) MB" } else { "$([math]::Round($fileSize/1KB, 1)) KB" }
+    $global:Metrics.file_size_human = if ($fileSize -gt 1MB) { "$([math]::Round($fileSize/1MB, 1)) МБ" } else { "$([math]::Round($fileSize/1KB, 1)) КБ" }
     $global:Metrics.timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
     
     if ($global:Config -and $global:Config.BACKUP_ROOT) {
@@ -434,7 +437,7 @@ function Finish-Metrics {
         $global:Metrics | ConvertTo-Json | Set-Content $metricsFile -Encoding UTF8
     }
     
-    Write-BackupLog "INFO" "Метрики: $Status, $duration с, $($global:Metrics.file_size_human)"
+    Write-BackupLog "INFO" "Метрики: $Status, $duration сек, $($global:Metrics.file_size_human)"
 }
 
 # Уведомления (только Telegram)

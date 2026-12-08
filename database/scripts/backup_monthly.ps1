@@ -1,19 +1,32 @@
-# Месячный бэкап «Легенды Пармы» (Windows)
-# Файлы + БД + системная конфигурация. Запускается 12-го числа в 03:03
+﻿# Месячный бэкап "Легенды Пармы" (Windows)
+# БД + файлы + системная конфигурация. Запускается по расписанию
 
 param()
 
 $ErrorActionPreference = "Stop"
+
+# Логирование ошибок до всего остального
+$ErrorLogPath = Join-Path $env:LOCALAPPDATA "LegendsParma\backups\logs\error.log"
+if (-not (Test-Path (Split-Path -Parent $ErrorLogPath))) {
+    New-Item -ItemType Directory -Path (Split-Path -Parent $ErrorLogPath) -Force | Out-Null
+}
+Add-Content -Path $ErrorLogPath -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] Месячный скрипт запущен" -Encoding UTF8
+
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-. (Join-Path $ScriptDir "backup_core.ps1")
+
+try {
+    . (Join-Path $ScriptDir "backup_core.ps1")
+} catch {
+    Add-Content -Path $ErrorLogPath -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] ОШИБКА загрузки backup_core.ps1: $($_.Exception.Message)" -Encoding UTF8
+    throw
+}
 
 try {
     $global:Config = Load-BackupConfig
     
-    # Проверка дня месяца (раскомментируй для продакшена)
+    # Проверка дня месяца (раскомментируйте для продакшена)
     # $dayOfMonth = (Get-Date).Day
     # if ($dayOfMonth -ne [int]$global:Config.MONTHLY_DAY) {
-    #     Write-BackupLog "INFO" "Сегодня не день месячного бэкапа (требуется $($global:Config.MONTHLY_DAY), сейчас $dayOfMonth)"
     #     exit 0
     # }
     
@@ -25,30 +38,20 @@ try {
     Start-Metrics "monthly" $backupName
     Write-BackupLog "INFO" "Запуск месячного бэкапа"
     
-    # Шаг 1: Файлы проекта
     Backup-ProjectFiles $tempDir
-    
-    # Шаг 2: Дамп БД
     Backup-Database $tempDir
-    
-    # Шаг 3: Системная конфигурация
     Backup-SystemConfig $tempDir
     
-    # Шаг 4: Архивация ZIP
     $archivePath = Join-Path $env:TEMP "legends-parma-backup\monthly\$backupName.zip"
     Create-ZipArchive $tempDir $archivePath
     
-    # Шаг 5: Шифрование
     $encrypted = Encrypt-Backup $archivePath
     
-    # Шаг 6: Перемещение в локальное хранилище
     $finalPath = Join-Path $global:Config.BACKUP_ROOT "monthly\$(Split-Path -Leaf $encrypted)"
     Move-Item $encrypted $finalPath -Force
     
-    # Загрузка в облачное хранилище
     Upload-ToCloud $finalPath "monthly"
     
-    # Шаг 7: Ротация
     Rotate-Backups "monthly" ([int]$global:Config.RETENTION_MONTHLY)
     
     Finish-Metrics "success" $finalPath
@@ -56,9 +59,26 @@ try {
     Write-BackupLog "INFO" "Месячный бэкап завершён"
 }
 catch {
-    Write-BackupLog "ERROR" $_.Exception.Message
-    Finish-Metrics "error"
-    Send-Notification "error" "Месячный бэкап ОШИБКА: $($_.Exception.Message)"
+    $errorMsg = $_.Exception.Message
+    $errorLine = $_.InvocationInfo.ScriptLineNumber
+    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    
+    if ($global:Config -and $global:Config.BACKUP_ROOT) {
+        $logFile = Join-Path $global:Config.BACKUP_ROOT "logs\backup.log"
+    } else {
+        $logFile = Join-Path $env:LOCALAPPDATA "LegendsParma\backups\logs\backup.log"
+    }
+    
+    $logDir = Split-Path -Parent $logFile
+    if (-not (Test-Path $logDir)) {
+        New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+    }
+    
+    Add-Content -Path $logFile -Value "[$timestamp] [ERROR] $errorMsg (строка $errorLine)" -Encoding UTF8
+    Add-Content -Path $ErrorLogPath -Value "[$timestamp] ОШИБКА строка $errorLine : $errorMsg" -Encoding UTF8
+    
+    if ($global:Metrics) { Finish-Metrics "error" }
+    Send-Notification "error" "Месячный бэкап ОШИБКА (строка $errorLine):`n$errorMsg"
     exit 1
 }
 finally {

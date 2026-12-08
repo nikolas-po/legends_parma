@@ -1,4 +1,4 @@
-# Тест уведомлений «Легенды Пармы» (Windows) — только Telegram
+﻿# Тест уведомлений "Легенды Пармы" (Windows)
 
 param()
 
@@ -7,21 +7,9 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $ScriptDir "backup_core.ps1")
 
 $global:Config = Load-BackupConfig
-$global:ComputerName = $env:COMPUTERNAME
 
-Write-Host "=== ТЕСТ TELEGRAM УВЕДОМЛЕНИЙ ===" -ForegroundColor Cyan
-Write-Host ""
+Write-Host "Тест Telegram-уведомления..." -ForegroundColor Cyan
 
-Write-Host "Отправка тестового сообщения..." -ForegroundColor Yellow
-try {
-    Send-Notification "success" "Тест уведомлений — если вы видите это сообщение, Telegram настроен корректно."
-    Write-Host "[OK] Telegram сообщение отправлено" -ForegroundColor Green
-}
-catch {
-    Write-Host "[ОШИБКА] $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "Проверьте secrets.conf:"
-    Write-Host "  TELEGRAM_BOT_TOKEN"
-    Write-Host "  TELEGRAM_CHAT_ID"
-}
-Write-Host ""
-Write-Host "=== ТЕСТ ЗАВЕРШЁН ===" -ForegroundColor Cyan
+Send-Notification "test" "Тестовое сообщение от системы бэкапов Легенды Пармы"
+
+Write-Host "Тест завершён! Проверьте Telegram." -ForegroundColor Green

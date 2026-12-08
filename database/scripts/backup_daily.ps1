@@ -1,11 +1,25 @@
-# Ежедневный бэкап «Легенды Пармы» (Windows)
-# Только база данных. Запускается Task Scheduler ежедневно в 03:03
+﻿# Ежедневный бэкап "Легенды Пармы" (Windows)
+# Только база данных. Запускается ежедневно
 
 param()
 
 $ErrorActionPreference = "Stop"
+
+# Логирование ошибок до всего остального
+$ErrorLogPath = Join-Path $env:LOCALAPPDATA "LegendsParma\backups\logs\error.log"
+if (-not (Test-Path (Split-Path -Parent $ErrorLogPath))) {
+    New-Item -ItemType Directory -Path (Split-Path -Parent $ErrorLogPath) -Force | Out-Null
+}
+Add-Content -Path $ErrorLogPath -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] Ежедневный скрипт запущен" -Encoding UTF8
+
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-. (Join-Path $ScriptDir "backup_core.ps1")
+
+try {
+    . (Join-Path $ScriptDir "backup_core.ps1")
+} catch {
+    Add-Content -Path $ErrorLogPath -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] ОШИБКА загрузки backup_core.ps1: $($_.Exception.Message)" -Encoding UTF8
+    throw
+}
 
 try {
     $global:Config = Load-BackupConfig
@@ -18,24 +32,18 @@ try {
     Start-Metrics "daily" $backupName
     Write-BackupLog "INFO" "Запуск ежедневного бэкапа"
     
-    # Шаг 1: Дамп БД
     Backup-Database $tempDir
     
-    # Шаг 2: Архивация ZIP
     $archivePath = Join-Path $env:TEMP "legends-parma-backup\daily\$backupName.zip"
     Create-ZipArchive $tempDir $archivePath
     
-    # Шаг 3: Шифрование
     $encrypted = Encrypt-Backup $archivePath
     
-    # Шаг 4: Перемещение в локальное хранилище
     $finalPath = Join-Path $global:Config.BACKUP_ROOT "daily\$(Split-Path -Leaf $encrypted)"
     Move-Item $encrypted $finalPath -Force
     
-    # Загрузка в облачное хранилище
     Upload-ToCloud $finalPath "daily"
     
-    # Шаг 5: Ротация
     Rotate-Backups "daily" ([int]$global:Config.RETENTION_DAILY)
     
     Finish-Metrics "success" $finalPath
@@ -43,9 +51,26 @@ try {
     Write-BackupLog "INFO" "Ежедневный бэкап завершён"
 }
 catch {
-    Write-BackupLog "ERROR" $_.Exception.Message
-    Finish-Metrics "error"
-    Send-Notification "error" "Ежедневный бэкап ОШИБКА: $($_.Exception.Message)"
+    $errorMsg = $_.Exception.Message
+    $errorLine = $_.InvocationInfo.ScriptLineNumber
+    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    
+    if ($global:Config -and $global:Config.BACKUP_ROOT) {
+        $logFile = Join-Path $global:Config.BACKUP_ROOT "logs\backup.log"
+    } else {
+        $logFile = Join-Path $env:LOCALAPPDATA "LegendsParma\backups\logs\backup.log"
+    }
+    
+    $logDir = Split-Path -Parent $logFile
+    if (-not (Test-Path $logDir)) {
+        New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+    }
+    
+    Add-Content -Path $logFile -Value "[$timestamp] [ERROR] $errorMsg (строка $errorLine)" -Encoding UTF8
+    Add-Content -Path $ErrorLogPath -Value "[$timestamp] ОШИБКА строка $errorLine : $errorMsg" -Encoding UTF8
+    
+    if ($global:Metrics) { Finish-Metrics "error" }
+    Send-Notification "error" "Ежедневный бэкап ОШИБКА (строка $errorLine):`n$errorMsg"
     exit 1
 }
 finally {
