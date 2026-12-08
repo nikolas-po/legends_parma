@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>AdminStatsDialog</class>
+ <widget class="QDialog" name="AdminStatsDialog">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>760</width><height>520</height></rect></property>
+  <property name="windowTitle"><string>Статистика приложения</string></property>
+  <layout class="QVBoxLayout" name="dialogLayout">
+   <item><widget class="QChartView" name="chartView"><property name="minimumSize"><size><width>640</width><height>360</height></size></property></widget></item>
+   <item><widget class="QLabel" name="updatedAt"><property name="text"><string>Обновление данных…</string></property></widget></item>
+   <item><widget class="QPushButton" name="btn_refresh"><property name="text"><string>Обновить</string></property></widget></item>
+  </layout>
+ </widget>
+ <resources/>
+ <customwidgets>
+  <customwidget>
+   <class>QChartView</class>
+   <extends>QGraphicsView</extends>
+   <header>QtCharts</header>
+  </customwidget>
+ </customwidgets>
+ <connections/>
+</ui>

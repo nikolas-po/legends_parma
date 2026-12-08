@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ShortcutSettingsDialog</class>
+ <widget class="QDialog" name="ShortcutSettingsDialog">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>560</width><height>390</height></rect></property>
+  <property name="windowTitle"><string>Горячие клавиши</string></property>
+  <layout class="QVBoxLayout" name="dialogLayout">
+   <item>
+    <layout class="QFormLayout" name="shortcutForm">
+     <item row="0" column="0"><widget class="QLabel" name="lbl_save"><property name="text"><string>Сохранить маршрут</string></property></widget></item>
+     <item row="0" column="1"><widget class="QKeySequenceEdit" name="shortcutSave"/></item>
+     <item row="1" column="0"><widget class="QLabel" name="lbl_find"><property name="text"><string>Фокус на поиске</string></property></widget></item>
+     <item row="1" column="1"><widget class="QKeySequenceEdit" name="shortcutFind"/></item>
+     <item row="2" column="0"><widget class="QLabel" name="lbl_import"><property name="text"><string>Выбрать файл для импорта</string></property></widget></item>
+     <item row="2" column="1"><widget class="QKeySequenceEdit" name="shortcutImport"/></item>
+     <item row="3" column="0"><widget class="QLabel" name="lbl_export"><property name="text"><string>Выполнить экспорт</string></property></widget></item>
+     <item row="3" column="1"><widget class="QKeySequenceEdit" name="shortcutExport"/></item>
+     <item row="4" column="0"><widget class="QLabel" name="lbl_sync"><property name="text"><string>Запустить синхронизацию</string></property></widget></item>
+     <item row="4" column="1"><widget class="QKeySequenceEdit" name="shortcutSync"/></item>
+     <item row="5" column="0"><widget class="QLabel" name="lbl_cache"><property name="text"><string>Очистить кеш</string></property></widget></item>
+     <item row="5" column="1"><widget class="QKeySequenceEdit" name="shortcutCache"/></item>
+    </layout>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="buttonLayout">
+     <item><spacer name="buttonSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property></spacer></item>
+     <item><widget class="QPushButton" name="btn_save"><property name="text"><string>Сохранить</string></property></widget></item>
+     <item><widget class="QPushButton" name="btn_cancel"><property name="text"><string>Отмена</string></property></widget></item>
+    </layout>
+   </item>
+  </layout>
+ </widget>
+ <customwidgets/>
+ <resources/>
+ <connections/>
+</ui>
