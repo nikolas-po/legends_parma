@@ -50,6 +50,8 @@ QLabel[styleClass=&quot;statValue&quot;] { font-size: 9.75pt; color: #2C2A26; }
 #lbl_status_badge { font-size: 9pt; color: #4A6741; background-color: #E8EDE4; border: 1px solid #4A6741; padding: 2px 8px; border-radius: 3px; }
 #btn_cancel_tour { background-color: #FFFFFF; color: #B54A3A; border: 1px solid #B54A3A; padding: 6px 12px; font-size: 9.75pt; border-radius: 4px; font-weight: 600; }
 #btn_cancel_tour:hover { background-color: #F5E8E6; }
+#btn_delete_tour { background-color: #FFFFFF; color: #B54A3A; border: 1px solid #B54A3A; padding: 6px 12px; font-size: 9.75pt; border-radius: 4px; font-weight: 600; }
+#btn_delete_tour:hover { background-color: #F5E8E6; }
 QTabWidget::panel { border: none; background-color: #FFFFFF; }
 QTabBar { background-color: #FFFFFF; border: none; }
 QTabBar::tab { height: 40px; background-color: #FFFFFF; color: #6B6560; font-size: 9pt; font-weight: normal; padding: 0px 30px; border: none; border-bottom: 2px solid transparent; border-top: 1px solid #D4CBBE; text-align: center; }
@@ -109,6 +111,8 @@ QMainWindow[theme=&quot;dark&quot;] QLabel[styleClass=&quot;statValue&quot;] { c
 QMainWindow[theme=&quot;dark&quot;] #lbl_status_badge { color: #8DB57F; background-color: #34402F; border: 1px solid #6E9462; }
 QMainWindow[theme=&quot;dark&quot;] #btn_cancel_tour { background-color: #2B2926; color: #E58476; border: 1px solid #D9695A; }
 QMainWindow[theme=&quot;dark&quot;] #btn_cancel_tour:hover { background-color: #3D2622; }
+QMainWindow[theme=&quot;dark&quot;] #btn_delete_tour { background-color: #2B2926; color: #E58476; border: 1px solid #D9695A; }
+QMainWindow[theme=&quot;dark&quot;] #btn_delete_tour:hover { background-color: #3D2622; }
 QMainWindow[theme=&quot;dark&quot;] QTabWidget::panel { background-color: #2B2926; }
 QMainWindow[theme=&quot;dark&quot;] QTabBar { background-color: #2B2926; }
 QMainWindow[theme=&quot;dark&quot;] QTabBar::tab { background-color: #2B2926; color: #A8A096; border-top: 1px solid #4A453E; }
@@ -449,6 +453,12 @@ QMainWindow[theme=&quot;dark&quot;] QLabel#status_lb { background-color: #55794A
            <widget class="QPushButton" name="btn_cancel_tour">
             <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
             <property name="text"><string>Отменить тур</string></property>
+           </widget>
+          </item>
+          <item>
+           <widget class="QPushButton" name="btn_delete_tour">
+            <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+            <property name="text"><string>Удалить тур</string></property>
            </widget>
           </item>
          </layout>
