@@ -10,6 +10,7 @@ import os
 import re
 import threading
 import time
+import binascii
 from datetime import datetime, timedelta
 from typing import Callable, Optional
 from urllib.parse import urlsplit
@@ -137,7 +138,12 @@ def _decrypt_api_key(value: str) -> str:
 def get_openweather_key() -> str:
     value = get_setting("openweather_key", "")
     if value.startswith(_ENCRYPTED_SECRET_PREFIX):
-        return _decrypt_api_key(value)
+        try:
+            return _decrypt_api_key(value)
+        except (OSError, RuntimeError, ValueError, binascii.Error):
+            log.warning("Не удалось расшифровать сохранённый ключ OpenWeather; ключ сброшен")
+            set_setting("openweather_key", "")
+            return ""
     if value:
         set_openweather_key(value)
         return value

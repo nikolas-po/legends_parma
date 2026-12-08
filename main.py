@@ -1753,8 +1753,9 @@ class TourCardWindow(BaseWindow):
         ui.btn_change_status.clicked.connect(self.change_status)
         ui.btn_edit.clicked.connect(self.edit_tour)
         ui.btn_cancel_tour.clicked.connect(self.cancel_tour)
+        ui.btn_delete_tour.clicked.connect(self.delete_tour)
         ui.routesTable.cellDoubleClicked.connect(self.open_route)
-        for button in (ui.btn_change_status, ui.btn_edit, ui.btn_cancel_tour):
+        for button in (ui.btn_change_status, ui.btn_edit, ui.btn_cancel_tour, ui.btn_delete_tour):
             button.setVisible(False)
         self.reload()
 
@@ -1818,6 +1819,7 @@ class TourCardWindow(BaseWindow):
         ui.btn_change_status.setVisible(can_edit)
         ui.btn_edit.setVisible(can_edit)
         ui.btn_cancel_tour.setVisible(can_edit and not cancelled)
+        ui.btn_delete_tour.setVisible(can_edit)
 
     @guarded
     def change_status(self) -> None:
@@ -1848,6 +1850,21 @@ class TourCardWindow(BaseWindow):
     @guarded
     def edit_tour(self) -> None:
         self.open_child(CreateTourWindow(tour_id=self.tour_id))
+
+    @guarded
+    def delete_tour(self) -> None:
+        if not self._tour:
+            return
+        if confirm(
+            self,
+            f"Удалить тур «{self._tour['name']}»?",
+            "Удаление тура",
+            yes="Удалить",
+            no="Назад",
+        ):
+            services.delete_tour(get_session(), self._tour)
+            info(self, "Тур удалён")
+            self.close()
 
     @guarded
     def open_route(self, row: int, _column: int) -> None:

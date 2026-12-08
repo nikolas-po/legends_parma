@@ -533,6 +533,16 @@ def change_tour_status(session: Optional[Session], tour: dict, status_id: int, s
     )
 
 
+def delete_tour(session: Optional[Session], tour: dict) -> None:
+    session = require_user(session)
+    if not can_edit_tour(session, tour):
+        raise PermissionDenied("Удалять тур может его организатор или администратор")
+    TourRepo.delete(tour["id"])
+    AuditRepo.log(
+        "Удаление тура", "Успех", session.user_id, tour["name"], f"id={tour['id']}"
+    )
+
+
 def change_user_role(session: Optional[Session], user: dict, role: str) -> None:
     session = require_admin(session)
     if role not in (ROLE_USER, ROLE_ADMIN):

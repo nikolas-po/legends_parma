@@ -976,6 +976,12 @@ class TourRepo:
                 "UPDATE tour SET tour_status_id = %s WHERE id = %s", (status_id, tour_id)
             )
 
+    @staticmethod
+    def delete(tour_id: int) -> None:
+        with mysql_cursor() as cur:
+            cur.execute("DELETE FROM route_tour WHERE tour_id = %s", (tour_id,))
+            cur.execute("DELETE FROM tour WHERE id = %s", (tour_id,))
+
 
 class ReviewRepo:
     @staticmethod
