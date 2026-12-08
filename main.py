@@ -107,6 +107,7 @@ from ui_common import (
     SearchDelay,
     ThemedWindow,
     choose,
+    setup_segmented_language_switch,
     confirm,
     current_theme,
     error_text,
@@ -386,10 +387,12 @@ class LoginWindow(ThemedWindow):
         self.setWindowTitle(tr("Легенды Пармы — вход"))
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         ui = self.ui
-        ui.languageCombo.addItem(tr("Русский"), "ru")
-        ui.languageCombo.addItem(tr("English"), "en")
-        ui.languageCombo.setCurrentIndex(0 if current_language() == "ru" else 1)
-        ui.languageCombo.currentIndexChanged.connect(self.change_language)
+        segment = setup_segmented_language_switch(
+            ui.languageSwitch, lambda language: self.change_language(language)
+        )
+        segment.select(current_language(), False)
+        ui.languageRu = segment.ru
+        ui.languageEn = segment.en
         ui.passw_in.setEchoMode(QLineEdit.EchoMode.Password)
         remembered_login, remembered_password = services.remembered_credentials()
         remembered = remembered_login
@@ -416,11 +419,11 @@ class LoginWindow(ThemedWindow):
     def set_busy(self, busy: bool) -> None:
         for widget in (self.ui.login_btn, self.ui.guest_btn, self.ui.reg_btn):
             widget.setEnabled(not busy)
-        self.ui.languageCombo.setEnabled(not busy)
+        self.ui.languageRu.setEnabled(not busy)
+        self.ui.languageEn.setEnabled(not busy)
         self.ui.login_btn.setText(tr("Проверка…" if busy else "Войти"))
 
-    def change_language(self, index: int) -> None:
-        language = self.ui.languageCombo.itemData(index)
+    def change_language(self, language: str) -> None:
         set_language(QApplication.instance(), language)
         self.ui.retranslateUi(self)
         self.setWindowTitle(tr("Легенды Пармы — вход"))

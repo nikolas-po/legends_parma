@@ -53,6 +53,13 @@ QMainWindow[theme=&quot;dark&quot;] QScrollBar:vertical { background: #1F1D1A; }
 QMainWindow[theme=&quot;dark&quot;] QScrollBar::handle:vertical { background: #4A453E; }
 QMainWindow[theme=&quot;dark&quot;] QScrollBar:horizontal { background: #1F1D1A; }
 QMainWindow[theme=&quot;dark&quot;] QScrollBar::handle:horizontal { background: #4A453E; }
+QComboBox#languageCombo { min-height: 35px; background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; border-radius: 4px; padding: 0 10px; }
+QComboBox#languageCombo:hover { border: 1px solid #B8AE9E; }
+QComboBox#languageCombo:focus { border: 1px solid #4A6741; }
+QComboBox#languageCombo::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 28px; border: none; background: transparent; }
+QMainWindow[theme=&quot;dark&quot;] QComboBox#languageCombo { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] QComboBox#languageCombo:hover { border: 1px solid #5A5348; }
+QMainWindow[theme=&quot;dark&quot;] QComboBox#languageCombo:focus { border: 1px solid #6E9462; }
 </string>
   </property>
   <widget class="QWidget" name="centralwidget">
@@ -352,19 +359,16 @@ QMainWindow[theme=&quot;dark&quot;] QPushButton:disabled { color: #8C857B; }
           </widget>
          </item>
          <item>
-          <widget class="QComboBox" name="languageCombo">
-           <property name="minimumSize">
-            <size>
-             <width>120</width>
-             <height>28</height>
-            </size>
-           </property>
-           <property name="maximumSize">
-            <size>
-             <width>150</width>
-             <height>16777215</height>
-            </size>
-           </property>
+          <widget class="QFrame" name="languageSwitch">
+           <layout class="QHBoxLayout" name="languageSwitchLayout">
+            <property name="spacing"><number>12</number></property>
+            <property name="leftMargin"><number>0</number></property>
+            <property name="topMargin"><number>0</number></property>
+            <property name="rightMargin"><number>0</number></property>
+            <property name="bottomMargin"><number>0</number></property>
+            <item><widget class="QRadioButton" name="languageRu"><property name="text"><string>RU</string></property></widget></item>
+            <item><widget class="QRadioButton" name="languageEn"><property name="text"><string>EN</string></property></widget></item>
+           </layout>
           </widget>
          </item>
          <item>

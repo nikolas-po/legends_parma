@@ -17,9 +17,9 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QPalette, QPixmap, QRadialGradient, QTransform)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
     QFrame, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QMainWindow, QPushButton, QSizePolicy,
-    QSpacerItem, QStackedWidget, QTabWidget, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget)
+    QLineEdit, QMainWindow, QPushButton, QRadioButton,
+    QSizePolicy, QSpacerItem, QStackedWidget, QTabWidget,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 import login_res_rc
 
 class Ui_MainWindow(object):
@@ -308,13 +308,24 @@ class Ui_MainWindow(object):
 
         self.horizontalLayout.addWidget(self.role_lb)
 
-        self.languageCombo = QComboBox(self.headerFrame)
-        self.languageCombo.setObjectName(u"languageCombo")
-        self.languageCombo.setMinimumSize(QSize(90, 26))
-        self.languageCombo.setMaximumSize(QSize(100, 28))
-        self.languageCombo.setStyleSheet(u"QComboBox#languageCombo { color: #F5F0E8; background-color: #3A3834; border: 1px solid #6B6560; padding: 2px 6px; border-radius: 4px; }")
+        self.languageSwitch = QFrame(self.headerFrame)
+        self.languageSwitch.setObjectName(u"languageSwitch")
+        self.languageSwitchLayout = QHBoxLayout(self.languageSwitch)
+        self.languageSwitchLayout.setSpacing(8)
+        self.languageSwitchLayout.setObjectName(u"languageSwitchLayout")
+        self.languageSwitchLayout.setContentsMargins(0, 0, 0, 0)
+        self.languageRu = QRadioButton(self.languageSwitch)
+        self.languageRu.setObjectName(u"languageRu")
 
-        self.horizontalLayout.addWidget(self.languageCombo)
+        self.languageSwitchLayout.addWidget(self.languageRu)
+
+        self.languageEn = QRadioButton(self.languageSwitch)
+        self.languageEn.setObjectName(u"languageEn")
+
+        self.languageSwitchLayout.addWidget(self.languageEn)
+
+
+        self.horizontalLayout.addWidget(self.languageSwitch)
 
         self.logout_btn = QPushButton(self.headerFrame)
         self.logout_btn.setObjectName(u"logout_btn")
@@ -683,6 +694,8 @@ class Ui_MainWindow(object):
         self.name_chart.setText(QCoreApplication.translate("MainWindow", u"\u041a\u0430\u0442\u0430\u043b\u043e\u0433 \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u043e\u0432", None))
         self.status_lb.setText("")
         self.role_lb.setText(QCoreApplication.translate("MainWindow", u"\u0410\u0434\u043c\u0438\u043d\u0438\u0441\u0442\u0440\u0430\u0442\u043e\u0440", None))
+        self.languageRu.setText(QCoreApplication.translate("MainWindow", u"RU", None))
+        self.languageEn.setText(QCoreApplication.translate("MainWindow", u"EN", None))
         self.logout_btn.setText(QCoreApplication.translate("MainWindow", u"\u0412\u044b\u0439\u0442\u0438", None))
         self.lbl_title.setText(QCoreApplication.translate("MainWindow", u"\u0412\u042b\u0411\u0420\u0410\u041d\u041d\u042b\u0419 \u041c\u0410\u0420\u0428\u0420\u0423\u0422", None))
         self.lbl_desc.setText(QCoreApplication.translate("MainWindow", u"\u041a\u0440\u0430\u0442\u043a\u0438\u0435 \u0441\u0432\u0435\u0434\u0435\u043d\u0438\u044f", None))

@@ -15,9 +15,9 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QFont, QFontDatabase, QGradient, QIcon,
     QImage, QKeySequence, QLinearGradient, QPainter,
     QPalette, QPixmap, QRadialGradient, QTransform)
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame,
-    QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QPushButton, QSizePolicy, QSpacerItem,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QFrame, QGridLayout,
+    QHBoxLayout, QLabel, QLineEdit, QMainWindow,
+    QPushButton, QRadioButton, QSizePolicy, QSpacerItem,
     QVBoxLayout, QWidget)
 import login_res_rc
 import login_res_rc
@@ -70,6 +70,14 @@ class Ui_LoginWindow(object):
 "QMainWindow[theme=\"dark\"] QScrollBar::handle:vertical { background: #4A453E; }\n"
 "QMainWindow[theme=\"dark\"] QScrollBar:horizontal { background: #1F1D1A; }\n"
 "QMainWindow[theme=\"dark\"] QScrollBar::handle:horizontal { background: #4A453E; }\n"
+"QComboBox#languageCombo { min-height: 35px; background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; border-radius: 4px; padding: 0 10px; }\n"
+"QComboBox#languageCom"
+                        "bo:hover { border: 1px solid #B8AE9E; }\n"
+"QComboBox#languageCombo:focus { border: 1px solid #4A6741; }\n"
+"QComboBox#languageCombo::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 28px; border: none; background: transparent; }\n"
+"QMainWindow[theme=\"dark\"] QComboBox#languageCombo { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] QComboBox#languageCombo:hover { border: 1px solid #5A5348; }\n"
+"QMainWindow[theme=\"dark\"] QComboBox#languageCombo:focus { border: 1px solid #6E9462; }\n"
 "")
         self.centralwidget = QWidget(LoginWindow)
         self.centralwidget.setObjectName(u"centralwidget")
@@ -272,12 +280,24 @@ class Ui_LoginWindow(object):
 
         self.languageLayout.addWidget(self.languageLabel)
 
-        self.languageCombo = QComboBox(self.leftPanel)
-        self.languageCombo.setObjectName(u"languageCombo")
-        self.languageCombo.setMinimumSize(QSize(120, 28))
-        self.languageCombo.setMaximumSize(QSize(150, 16777215))
+        self.languageSwitch = QFrame(self.leftPanel)
+        self.languageSwitch.setObjectName(u"languageSwitch")
+        self.languageSwitchLayout = QHBoxLayout(self.languageSwitch)
+        self.languageSwitchLayout.setSpacing(12)
+        self.languageSwitchLayout.setObjectName(u"languageSwitchLayout")
+        self.languageSwitchLayout.setContentsMargins(0, 0, 0, 0)
+        self.languageRu = QRadioButton(self.languageSwitch)
+        self.languageRu.setObjectName(u"languageRu")
 
-        self.languageLayout.addWidget(self.languageCombo)
+        self.languageSwitchLayout.addWidget(self.languageRu)
+
+        self.languageEn = QRadioButton(self.languageSwitch)
+        self.languageEn.setObjectName(u"languageEn")
+
+        self.languageSwitchLayout.addWidget(self.languageEn)
+
+
+        self.languageLayout.addWidget(self.languageSwitch)
 
         self.languageSpacer = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
@@ -387,6 +407,8 @@ class Ui_LoginWindow(object):
         self.guest_btn.setText(QCoreApplication.translate("LoginWindow", u"\u041f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c \u043a\u0430\u043a \u0433\u043e\u0441\u0442\u044c", None))
         self.reg_btn.setText(QCoreApplication.translate("LoginWindow", u"\u041d\u0435\u0442 \u0430\u043a\u043a\u0430\u0443\u043d\u0442\u0430? \u0417\u0430\u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0438\u0440\u043e\u0432\u0430\u0442\u044c\u0441\u044f", None))
         self.languageLabel.setText(QCoreApplication.translate("LoginWindow", u"\u042f\u0437\u044b\u043a / Language", None))
+        self.languageRu.setText(QCoreApplication.translate("LoginWindow", u"RU", None))
+        self.languageEn.setText(QCoreApplication.translate("LoginWindow", u"EN", None))
         self.logo.setText("")
         self.name.setText(QCoreApplication.translate("LoginWindow", u"\u041b\u0435\u0433\u0435\u043d\u0434\u044b \u041f\u0430\u0440\u043c\u044b", None))
         self.description.setText(QCoreApplication.translate("LoginWindow", u"\u0423\u0447\u0451\u0442 \u0438 \u043f\u043b\u0430\u043d\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u0435 \u0442\u0443\u0440\u0438\u0441\u0442\u0438\u0447\u0435\u0441\u043a\u0438\u0445 \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u043e\u0432\n"

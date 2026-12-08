@@ -9,13 +9,15 @@ import threading
 from datetime import date, datetime
 from typing import Any, Callable, Optional
 
-from PySide6.QtCore import QEvent, QObject, Qt, QSettings, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QRect, Qt, QSettings, QTimer, Signal, QPropertyAnimation
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QComboBox,
     QFileDialog,
+    QFrame,
+    QHBoxLayout,
     QHeaderView,
     QInputDialog,
     QLabel,
@@ -26,6 +28,7 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon,
     QStyle,
     QWidget,
+    QPushButton,
     QSpacerItem,
     QSizePolicy,
 )
@@ -480,6 +483,89 @@ def set_banner(ui: Any, kind: str, text: Optional[str]) -> None:
         frame.setVisible(visible)
 
 
+class LanguageSegment:
+    """Компактный переключатель RU/EN с движущимся активным сегментом."""
+
+    def __init__(self, frame: QWidget, on_change: Callable[[str], None]) -> None:
+        self.frame = frame
+        self.on_change = on_change
+        old_layout = frame.layout()
+        if old_layout is not None:
+            while old_layout.count():
+                item = old_layout.takeAt(0)
+                widget = item.widget()
+                if widget is not None:
+                    widget.deleteLater()
+            frame.setLayout(QHBoxLayout())
+        frame.setObjectName("languageSwitch")
+        frame.setFixedSize(88, 28)
+        frame.setStyleSheet(
+            "QFrame#languageSwitch { background: #EDE6D9; border: 1px solid #D4CBBE; border-radius: 14px; } "
+            "QMainWindow[theme=\"dark\"] QFrame#languageSwitch { background: #34312C; border: 1px solid #4A453E; }"
+        )
+        layout = frame.layout()
+        layout.setContentsMargins(2, 2, 2, 2)
+        layout.setSpacing(0)
+        self.indicator = QFrame(frame)
+        self.indicator.setFixedSize(42, 22)
+        self.indicator.move(2, 2)
+        self.indicator.setStyleSheet(
+            "QFrame { background: #4A6741; border-radius: 11px; }"
+        )
+        self.ru = QPushButton("RU", frame)
+        self.en = QPushButton("EN", frame)
+        for button in (self.ru, self.en):
+            button.setCheckable(True)
+            button.setFixedSize(42, 22)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setText("RU" if button is self.ru else "EN")
+            button.setStyleSheet(
+                "QPushButton { border: none; background: transparent; color: #6B6560; "
+                "font-size: 9pt; font-weight: 600; border-radius: 11px; } "
+                "QPushButton:hover { color: #2C2A26; } "
+                "QMainWindow[theme=\"dark\"] QPushButton { color: #A8A096; } "
+                "QMainWindow[theme=\"dark\"] QPushButton:hover { color: #ECE7DE; }"
+            )
+        layout.addWidget(self.ru)
+        layout.addWidget(self.en)
+        self.ru.raise_()
+        self.en.raise_()
+        self.ru.clicked.connect(lambda: self.select("ru", True))
+        self.en.clicked.connect(lambda: self.select("en", True))
+        self.animation = QPropertyAnimation(self.indicator, b"geometry", frame)
+        self.animation.setDuration(180)
+
+    def select(self, language: str, notify: bool = False) -> None:
+        ru_selected = language == "ru"
+        self.ru.setChecked(ru_selected)
+        self.en.setChecked(not ru_selected)
+        dark = current_theme() == "dark"
+        selected_color = "#55794A" if dark else "#4A6741"
+        self.indicator.setStyleSheet(
+            f"QFrame {{ background: {selected_color}; border-radius: 11px; }}"
+        )
+        for button, selected in ((self.ru, ru_selected), (self.en, not ru_selected)):
+            button.setText("RU" if button is self.ru else "EN")
+            text_color = "#FFFFFF" if selected else ("#A8A096" if dark else "#6B6560")
+            button.setStyleSheet(
+                "QPushButton { border: none; background: transparent; "
+                f"color: {text_color}; font-size: 9pt; font-weight: 600; border-radius: 11px; }}"
+            )
+        target = QRect(2, 2, 42, 22) if ru_selected else QRect(44, 2, 42, 22)
+        self.animation.stop()
+        self.animation.setStartValue(self.indicator.geometry())
+        self.animation.setEndValue(target)
+        self.animation.start()
+        if notify:
+            self.on_change(language)
+
+
+def setup_segmented_language_switch(frame: QWidget, on_change: Callable[[str], None]) -> LanguageSegment:
+    segment = LanguageSegment(frame, on_change)
+    frame._language_segment = segment
+    return segment
+
+
 class BaseWindow(ThemedWindow):
     TAB_INDEX: Optional[int] = None
     WATCH_TABLES: Optional[tuple] = None
@@ -537,24 +623,32 @@ class BaseWindow(ThemedWindow):
         session = get_session()
         self._role = session.role if session else ROLE_GUEST
         language_combo = getattr(self.ui, "languageCombo", None)
+        language_ru = getattr(self.ui, "languageRu", None)
+        language_en = getattr(self.ui, "languageEn", None)
+        if language_ru is not None and language_en is not None:
+            language_switch = getattr(self.ui, "languageSwitch", None)
+            if language_switch is not None:
+                segment = setup_segmented_language_switch(
+                    language_switch, lambda language: self.change_language(language)
+                )
+                segment.select(current_language(), False)
+                self.ui.languageRu = segment.ru
+                self.ui.languageEn = segment.en
         if language_combo is not None:
             language_combo.addItem(tr("Русский"), "ru")
             language_combo.addItem(tr("English"), "en")
             language_combo.setCurrentIndex(language_combo.findData(current_language()))
             language_combo.currentIndexChanged.connect(self.change_language)
-            header_layout = language_combo.parentWidget().layout()
-            if header_layout is not None:
-                header_layout.insertItem(
-                    header_layout.indexOf(language_combo) + 1,
-                    QSpacerItem(16, 1, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum),
-                )
         self.ui.logout_btn.clicked.connect(self.on_logout)
         network().changed.connect(self.apply_network)
         self.apply_network(api.is_online())
 
-    def change_language(self, index: int) -> None:
+    def change_language(self, index: Any) -> None:
         language_combo = getattr(self.ui, "languageCombo", None)
-        language = language_combo.itemData(index) if language_combo is not None else None
+        if isinstance(index, str):
+            language = index
+        else:
+            language = language_combo.itemData(index) if language_combo is not None else None
         if language and language != current_language():
             self._changing_language = True
             try:
@@ -565,6 +659,12 @@ class BaseWindow(ThemedWindow):
 
     def _refresh_header_language(self) -> None:
         language_combo = getattr(self.ui, "languageCombo", None)
+        language_ru = getattr(self.ui, "languageRu", None)
+        language_en = getattr(self.ui, "languageEn", None)
+        if language_ru is not None and language_en is not None:
+            segment = getattr(getattr(self.ui, "languageSwitch", None), "_language_segment", None)
+            if segment is not None:
+                segment.select(current_language(), False)
         if language_combo is not None:
             language_combo.setItemText(0, tr("Русский"))
             language_combo.setItemText(1, tr("English"))

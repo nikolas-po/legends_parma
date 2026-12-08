@@ -31,9 +31,12 @@ class LocalizationTests(unittest.TestCase):
         try:
             set_language(self.app, "en", persist=False)
             ui.setupUi(window)
+            ui.languageEn.setChecked(True)
             self.assertEqual(ui.loginsystem.text(), "Sign in")
             self.assertEqual(ui.login_lb.text(), "Username")
             self.assertEqual(ui.guest_btn.text(), "Continue as guest")
+            self.assertTrue(ui.languageEn.isChecked())
+            self.assertFalse(ui.languageRu.isChecked())
 
             set_language(self.app, "ru", persist=False)
             ui.retranslateUi(window)
@@ -59,15 +62,16 @@ class LocalizationTests(unittest.TestCase):
         set_language(self.app, "en", persist=False)
         window = _LanguageTestWindow()
         try:
-            combo = window.ui.languageCombo
-            self.assertEqual(combo.currentData(), "en")
+            self.assertTrue(window.ui.languageEn.isChecked())
+            self.assertFalse(window.ui.languageRu.isChecked())
             self.assertEqual(window.ui.chkGeodata.text(), "Geodata (OSM/Overpass)")
 
-            combo.setCurrentIndex(combo.findData("ru"))
+            window.ui.languageRu.click()
 
             self.assertEqual(current_language(), "ru")
             self.assertEqual(window.ui.chkGeodata.text(), "Геоданные (OSM/Overpass)")
-            self.assertEqual(combo.currentData(), "ru")
+            self.assertEqual(window.ui.languageRu.text(), "RU")
+            self.assertEqual(window.ui.languageEn.text(), "EN")
         finally:
             window.close()
             set_language(self.app, "ru", persist=False)
