@@ -53,12 +53,112 @@ class BusinessValidationTests(unittest.TestCase):
 
         self.assertIn("routes", errors)
 
+    def test_tour_status_machine_allows_forward_progress_and_cancellation(self):
+        services.validate_tour_status_transition("Запланирован", "В процессе")
+        services.validate_tour_status_transition("В процессе", "Завершён")
+        services.validate_tour_status_transition("Запланирован", "Отменён")
+        self.assertEqual(
+            services.available_tour_statuses("Запланирован"),
+            frozenset(("Запланирован", "В процессе", "Отменён")),
+        )
+
+    def test_tour_status_machine_rejects_skipped_and_terminal_transitions(self):
+        for current, target in (
+            ("Запланирован", "Завершён"),
+            ("Завершён", "В процессе"),
+            ("Отменён", "Запланирован"),
+        ):
+            with self.subTest(current=current, target=target):
+                with self.assertRaises(services.ServiceError):
+                    services.validate_tour_status_transition(current, target)
+
+    def test_new_tour_must_start_as_planned(self):
+        with self.assertRaises(services.ServiceError):
+            services.validate_tour_status_transition(None, "В процессе")
+
     def test_registration_rejects_invalid_login_and_weak_password(self):
         errors = services.validate_registration("a!", "Имя", "weak", "different")
 
         self.assertIn("login", errors)
         self.assertIn("password", errors)
         self.assertIn("password2", errors)
+
+    def test_admin_can_reset_password_and_new_hash_is_usable(self):
+        admin = Session(1, "admin", "Администратор", "Администратор")
+        user = {"id": 2, "login": "tourist"}
+        with (
+            unittest.mock.patch.object(services.UserRepo, "set_password_hash") as save_hash,
+            unittest.mock.patch.object(services.AuditRepo, "log") as audit,
+        ):
+            services.reset_user_password(admin, user, "NewPass123")
+
+        saved = save_hash.call_args.args[1]
+        self.assertTrue(services.check_password("NewPass123", saved))
+        audit.assert_called_once_with("Сброс пароля", "Успех", 1, "tourist")
+
+    def test_non_admin_cannot_reset_password(self):
+        user = {"id": 2, "login": "tourist"}
+        with unittest.mock.patch.object(services.UserRepo, "set_password_hash") as save_hash:
+            with self.assertRaises(services.PermissionDenied):
+                services.reset_user_password(
+                    Session(3, "user", "Пользователь", ROLE_USER), user, "NewPass123"
+                )
+        save_hash.assert_not_called()
+
+    def test_admin_password_reset_rejects_weak_password(self):
+        with unittest.mock.patch.object(services.UserRepo, "set_password_hash") as save_hash:
+            with self.assertRaises(services.ValidationError):
+                services.reset_user_password(
+                    Session(1, "admin", "Администратор", "Администратор"),
+                    {"id": 2, "login": "tourist"},
+                    "weak",
+                )
+        save_hash.assert_not_called()
+
+    def test_admin_can_change_user_name_and_audit_it(self):
+        admin = Session(1, "admin", "Администратор", "Администратор")
+        user = {"id": 2, "login": "tourist"}
+        with (
+            unittest.mock.patch.object(services.UserRepo, "set_name") as save_name,
+            unittest.mock.patch.object(services.AuditRepo, "log") as audit,
+        ):
+            services.change_user_name(admin, user, "  Новый пользователь  ")
+
+        save_name.assert_called_once_with(2, "Новый пользователь")
+        audit.assert_called_once_with("Изменение имени", "Успех", 1, "tourist")
+
+    def test_user_name_change_rejects_empty_or_long_name(self):
+        admin = Session(1, "admin", "Администратор", "Администратор")
+        user = {"id": 2, "login": "tourist"}
+        with unittest.mock.patch.object(services.UserRepo, "set_name") as save_name:
+            for name in ("  ", "x" * 101):
+                with self.subTest(name_length=len(name)):
+                    with self.assertRaises(services.ValidationError):
+                        services.change_user_name(admin, user, name)
+        save_name.assert_not_called()
+
+    def test_non_admin_cannot_change_user_name(self):
+        user = {"id": 2, "login": "tourist"}
+        with unittest.mock.patch.object(services.UserRepo, "set_name") as save_name:
+            with self.assertRaises(services.PermissionDenied):
+                services.change_user_name(
+                    Session(3, "user", "Пользователь", ROLE_USER), user, "Новое имя"
+                )
+        save_name.assert_not_called()
+
+    def test_pagination_clamps_pages_and_returns_expected_slice(self):
+        records = [{"id": number} for number in range(7)]
+
+        page, count = services.paginate_records(records, 1, 3)
+        last_page, _ = services.paginate_records(records, 99, 3)
+
+        self.assertEqual([row["id"] for row in page], [3, 4, 5])
+        self.assertEqual([row["id"] for row in last_page], [6])
+        self.assertEqual(count, 3)
+
+    def test_pagination_rejects_invalid_page_size(self):
+        with self.assertRaises(ValueError):
+            services.paginate_records([], 0, 0)
 
     def test_registration_race_reports_occupied_login(self):
         with (
