@@ -30,6 +30,13 @@ class ApiSecretTests(unittest.TestCase):
         with patch.object(api, "OPENWEATHER_KEY", "environment-key"):
             self.assertEqual(api.get_openweather_key(), "environment-key")
 
+    @patch.object(api, "set_setting")
+    @patch.object(api, "get_setting", return_value="dpapi:v1:corrupted")
+    @patch.object(api, "_decrypt_api_key", side_effect=ValueError("cannot decrypt"))
+    def test_unreadable_protected_key_is_reset(self, _decrypt, _get_setting, set_setting):
+        self.assertEqual(api.get_openweather_key(), "")
+        set_setting.assert_called_once_with("openweather_key", "")
+
 
 if __name__ == "__main__":
     unittest.main()

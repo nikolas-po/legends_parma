@@ -6,6 +6,38 @@ from services import ROLE_USER, Session
 
 
 class BusinessValidationTests(unittest.TestCase):
+    def test_admin_can_delete_tour_and_audit_it(self):
+        admin = Session(1, "admin", "Администратор", "Администратор")
+        tour = {
+            "id": 12,
+            "name": "Поход",
+            "user_account_id": 1,
+            "status": "Запланирован",
+        }
+        with (
+            unittest.mock.patch.object(services.TourRepo, "delete") as delete_tour,
+            unittest.mock.patch.object(services.AuditRepo, "log") as audit,
+        ):
+            services.delete_tour(admin, tour)
+
+        delete_tour.assert_called_once_with(12)
+        audit.assert_called_once_with(
+            "Удаление тура", "Успех", 1, "Поход", "id=12"
+        )
+
+    def test_regular_user_cannot_delete_another_users_tour(self):
+        user = Session(3, "user", "Пользователь", ROLE_USER)
+        tour = {
+            "id": 12,
+            "name": "Поход",
+            "user_account_id": 7,
+            "status": "Запланирован",
+        }
+        with unittest.mock.patch.object(services.TourRepo, "delete") as delete_tour:
+            with self.assertRaises(services.PermissionDenied):
+                services.delete_tour(user, tour)
+        delete_tour.assert_not_called()
+
     def test_route_requires_name_and_positive_distance_and_duration(self):
         errors = services.validate_route({
             "name": " ",
