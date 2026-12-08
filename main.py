@@ -3345,6 +3345,12 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Легенды Пармы")
     app.setOrganizationName("LegendsParma")
+    import os as _os
+    _icon_ico = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "icons", "logo.ico")
+    _icon_png = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "icons", "logo.png")
+    _icon_file = _icon_ico if _os.path.isfile(_icon_ico) else _icon_png if _os.path.isfile(_icon_png) else None
+    if _icon_file:
+        app.setWindowIcon(QIcon(_icon_file))
     initialize_language(app)
     sys.excepthook = excepthook
 
