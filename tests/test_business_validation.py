@@ -6,6 +6,45 @@ from services import ROLE_USER, Session
 
 
 class BusinessValidationTests(unittest.TestCase):
+    def test_remembered_regular_user_gets_automatic_session(self):
+        challenge = services.LoginChallenge(
+            Session(5, "tourist", "Турист", ROLE_USER),
+            True,
+        )
+        with (
+            unittest.mock.patch.object(
+                services, "remembered_credentials", return_value=("tourist", "Secret123")
+            ),
+            unittest.mock.patch.object(services, "authenticate", return_value=challenge),
+            unittest.mock.patch.object(services.AuditRepo, "log") as audit,
+        ):
+            session = services.remembered_user_login()
+
+        self.assertIs(session, services.get_session())
+        self.assertTrue(session.role == ROLE_USER)
+        audit.assert_called_once_with(
+            "Вход", "Успех", 5, "tourist", "Автоматический вход"
+        )
+        services.set_session(None)
+
+    def test_remembered_admin_does_not_get_automatic_session(self):
+        challenge = services.LoginChallenge(
+            Session(1, "admin", "Администратор", services.ROLE_ADMIN),
+            True,
+        )
+        with (
+            unittest.mock.patch.object(
+                services, "remembered_credentials", return_value=("admin", "Secret123")
+            ),
+            unittest.mock.patch.object(services, "authenticate", return_value=challenge),
+            unittest.mock.patch.object(services, "remember_credentials") as remember,
+        ):
+            session = services.remembered_user_login()
+
+        self.assertIsNone(session)
+        self.assertIsNone(services.get_session())
+        remember.assert_called_once_with(None, None)
+
     def test_remember_credentials_stores_password_with_protection(self):
         with (
             unittest.mock.patch.object(services, "set_setting") as set_setting,
