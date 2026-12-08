@@ -2,47 +2,61 @@
 from __future__ import annotations
 
 import functools
+import json
 import logging
 import math
 import re
 import sys
 import traceback
 from datetime import datetime
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, Optional
 
 from PySide6.QtCore import (
     QDate,
     QEvent,
-    QLibraryInfo,
-    QLocale,
     QObject,
+    QRegularExpression,
+    QSettings,
     QPointF,
     QRectF,
     Qt,
     QtMsgType,
     QTimer,
-    QTranslator,
     Property,
     qInstallMessageHandler,
 )
-from PySide6.QtGui import QColor, QIcon, QMouseEvent, QPainter, QPalette, QPen, QPixmap, QWheelEvent
+from PySide6.QtCharts import (
+    QAbstractBarSeries, QBarCategoryAxis, QBarSet, QBarSeries, QChart, QChartView, QValueAxis,
+)
+from PySide6.QtGui import (
+    QColor, QIcon, QImage, QKeySequence, QMouseEvent, QPainter, QPalette, QPen, QPixmap,
+    QRegularExpressionValidator, QShortcut, QWheelEvent,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QComboBox,
+    QDialog,
     QFileDialog,
+    QInputDialog,
     QLineEdit,
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
+    QTableWidgetItem,
     QWidget,
 )
 
 import api
+import qrcode
 import services
 from config import BASE_DIR, REGIONS, SOFT_DELETE_DAYS
+from localization import current_language, initialize_language, set_language, tr
 from connection import (
     AuditRepo,
+    AdminStatsRepo,
     DatabaseError,
     ReserveRepo,
     ReviewRepo,
@@ -63,6 +77,7 @@ from services import (
     ServiceError,
     get_session,
 )
+from security import provisioning_uri
 from ui.add_review_window_ui import Ui_MainWindow as Ui_AddReview
 from ui.audit_log_window_ui import Ui_MainWindow as Ui_Audit
 from ui.create_route_window_ui import Ui_MainWindow as Ui_CreateRoute
@@ -70,14 +85,19 @@ from ui.create_tour_window_ui import Ui_MainWindow as Ui_CreateTour
 from ui.export_data_window_ui import Ui_MainWindow as Ui_Export
 from ui.export_gpx_window_ui import Ui_MainWindow as Ui_Gpx
 from ui.import_data_window_ui import Ui_MainWindow as Ui_Import
+from ui.import_mapping_dialog_ui import Ui_ImportMappingDialog
+from ui.admin_stats_dialog_ui import Ui_AdminStatsDialog
+from ui.log_viewer_dialog_ui import Ui_LogViewerDialog
 from ui.login_window_ui import Ui_LoginWindow
 from ui.register_window_ui import Ui_RegWindow
 from ui.route_card_window_ui import Ui_mainWindow as Ui_RouteCard
 from ui.route_directory_window_ui import Ui_MainWindow as Ui_Routes
 from ui.set_api_hash_window_ui import Ui_MainWindow as Ui_Settings
+from ui.shortcut_settings_dialog_ui import Ui_ShortcutSettingsDialog
 from ui.sinhr_window_ui import Ui_MainWindow as Ui_Sync
 from ui.tour_card_window_ui import Ui_MainWindow as Ui_TourCard
 from ui.tour_list_window_ui import Ui_MainWindow as Ui_Tours
+from ui.totp_dialog_ui import Ui_TotpDialog
 from ui.users_window_ui import Ui_MainWindow as Ui_Users
 from ui_common import (
     STATE_EMPTY,
@@ -88,6 +108,7 @@ from ui_common import (
     ThemedWindow,
     choose,
     confirm,
+    current_theme,
     error_text,
     fail,
     fill_table,
@@ -106,6 +127,7 @@ from ui_common import (
     show_validation,
     stars,
     table_item,
+    theme_watcher,
     warn,
 )
 
@@ -359,10 +381,15 @@ class LoginWindow(ThemedWindow):
         super().__init__()
         self.ui = Ui_LoginWindow()
         self.ui.setupUi(self)
+        self.restore_saved_geometry()
         self.init_theme()
-        self.setWindowTitle("Легенды Пармы — вход")
+        self.setWindowTitle(tr("Легенды Пармы — вход"))
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         ui = self.ui
+        ui.languageCombo.addItem(tr("Русский"), "ru")
+        ui.languageCombo.addItem(tr("English"), "en")
+        ui.languageCombo.setCurrentIndex(0 if current_language() == "ru" else 1)
+        ui.languageCombo.currentIndexChanged.connect(self.change_language)
         ui.passw_in.setEchoMode(QLineEdit.EchoMode.Password)
         remembered = services.remembered_login()
         if remembered:
@@ -380,13 +407,21 @@ class LoginWindow(ThemedWindow):
         self.ui.lbl_error.hide()
 
     def show_error(self, text: str) -> None:
-        self.ui.lbl_error.setText(text)
+        self.ui.lbl_error.setText(tr(text))
         self.ui.lbl_error.show()
 
     def set_busy(self, busy: bool) -> None:
         for widget in (self.ui.login_btn, self.ui.guest_btn, self.ui.reg_btn):
             widget.setEnabled(not busy)
-        self.ui.login_btn.setText("Проверка…" if busy else "Войти")
+        self.ui.languageCombo.setEnabled(not busy)
+        self.ui.login_btn.setText(tr("Проверка…" if busy else "Войти"))
+
+    def change_language(self, index: int) -> None:
+        language = self.ui.languageCombo.itemData(index)
+        set_language(QApplication.instance(), language)
+        self.ui.retranslateUi(self)
+        self.setWindowTitle(tr("Легенды Пармы — вход"))
+        self.clear_error()
 
     def do_login(self) -> None:
         ui = self.ui
@@ -400,11 +435,14 @@ class LoginWindow(ThemedWindow):
         self.set_busy(True)
         run_async(services.authenticate, self._login_done, login, password)
 
-    def _login_done(self, session: Any, error: Optional[Exception]) -> None:
+    def _login_done(self, challenge: Any, error: Optional[Exception]) -> None:
         self.set_busy(False)
         ui = self.ui
         if error is not None:
             if isinstance(error, DatabaseError):
+                if "database/add_totp_columns.sql" in str(error):
+                    self.show_error(error_text(error))
+                    return
                 if confirm(self, f"{error}.\nДанные не изменены.", "Нет подключения к базе данных",
                            yes="Повторить", no="Отмена"):
                     self.do_login()
@@ -413,8 +451,17 @@ class LoginWindow(ThemedWindow):
             ui.passw_in.clear()
             self.show_error(error_text(error))
             return
+        if not isinstance(challenge, services.LoginChallenge):
+            self.show_error(tr("Не удалось начать проверку входа"))
+            return
+        dialog = TotpDialog(challenge, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            ui.passw_in.clear()
+            self.show_error(tr("Для входа подтвердите код из приложения-аутентификатора."))
+            return
         mark_invalid(ui.login_in, False)
         mark_invalid(ui.passw_in, False)
+        ui.passw_in.clear()
         services.remember_login(ui.login_in.text().strip() if ui.checkBox_remember.isChecked() else None)
         open_main_window(self)
 
@@ -428,14 +475,137 @@ class LoginWindow(ThemedWindow):
         self.hide()
 
 
+class TotpDialog(QDialog):
+    def __init__(self, challenge: services.LoginChallenge, parent: QWidget) -> None:
+        super().__init__(parent)
+        self._challenge = challenge
+        self._secret = None if challenge.totp_enabled else services.new_totp_secret()
+        self._busy = False
+        self.authenticated_session = None
+        self.ui = Ui_TotpDialog()
+        self.ui.setupUi(self)
+        self.setProperty("theme", current_theme())
+        self.ui.input_code.setValidator(
+            QRegularExpressionValidator(QRegularExpression(r"\d{0,6}"), self)
+        )
+        self.ui.input_code.returnPressed.connect(self.verify)
+        self.ui.btn_verify.clicked.connect(self.verify)
+        self.ui.btn_cancel.clicked.connect(self.reject)
+        self.ui.btn_copy.clicked.connect(self.copy_setup_key)
+        if challenge.totp_enabled:
+            self.ui.lbl_setup_hint.hide()
+            self.ui.lbl_secret.hide()
+            self.ui.btn_copy.hide()
+        else:
+            self.ui.lbl_title.setText(tr("Защитите аккаунт приложением-аутентификатором"))
+            self.ui.lbl_instructions.setText(
+                tr("Добавьте аккаунт в Google Authenticator или совместимом приложении, затем введите код.")
+            )
+            self.ui.lbl_setup_hint.setText(
+                tr("Отсканируйте QR-код приложением-аутентификатором или введите ключ вручную.")
+            )
+            self.ui.lbl_secret.setText(self._secret)
+            self.ui.lbl_qr.setPixmap(self._make_qr_pixmap(
+                provisioning_uri(
+                    self._secret,
+                    challenge.session.login,
+                    issuer=tr("Легенды Пармы"),
+                )
+            ))
+        if challenge.totp_enabled:
+            self.ui.lbl_qr.hide()
+        self.setWindowTitle(tr("Двухфакторная аутентификация"))
+
+    @staticmethod
+    def _make_qr_pixmap(uri: str) -> QPixmap:
+        qr = qrcode.QRCode(
+            error_correction=qrcode.constants.ERROR_CORRECT_M,
+            border=4,
+        )
+        qr.add_data(uri)
+        qr.make(fit=True)
+        matrix = qr.get_matrix()
+        module_size = 5
+        image = QImage(
+            len(matrix) * module_size,
+            len(matrix) * module_size,
+            QImage.Format.Format_RGB32,
+        )
+        image.fill(QColor("#FFFFFF"))
+        painter = QPainter(image)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#000000"))
+        for row, values in enumerate(matrix):
+            for column, dark in enumerate(values):
+                if dark:
+                    painter.drawRect(
+                        column * module_size,
+                        row * module_size,
+                        module_size,
+                        module_size,
+                    )
+        painter.end()
+        return QPixmap.fromImage(image).scaled(
+            220,
+            220,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.FastTransformation,
+        )
+
+    def copy_setup_key(self) -> None:
+        if self._secret:
+            QApplication.clipboard().setText(self._secret)
+
+    def verify(self) -> None:
+        code = self.ui.input_code.text().strip()
+        if not re.fullmatch(r"\d{6}", code):
+            self.ui.lbl_error.setText(tr("Введите ровно шесть цифр"))
+            self.ui.lbl_error.show()
+            return
+        self._busy = True
+        self.ui.btn_verify.setEnabled(False)
+        self.ui.btn_cancel.setEnabled(False)
+        run_async(
+            services.complete_two_factor_login,
+            self._verification_done,
+            self._challenge,
+            code,
+            self._secret,
+        )
+
+    def _verification_done(self, session: Any, error: Optional[Exception]) -> None:
+        self._busy = False
+        self.ui.btn_verify.setEnabled(True)
+        self.ui.btn_cancel.setEnabled(True)
+        if error is not None:
+            self.ui.lbl_error.setText(error_text(error))
+            self.ui.lbl_error.show()
+            self.ui.input_code.clear()
+            self.ui.input_code.setFocus()
+            return
+        self.authenticated_session = session
+        self.accept()
+
+    def closeEvent(self, event) -> None:
+        if self._busy:
+            event.ignore()
+            return
+        super().closeEvent(event)
+
+    def reject(self) -> None:
+        if not self._busy:
+            super().reject()
+
+
 class RegisterWindow(ThemedWindow):
     def __init__(self, login_window: LoginWindow) -> None:
         super().__init__()
         self._login_window = login_window
         self.ui = Ui_RegWindow()
         self.ui.setupUi(self)
+        self.restore_saved_geometry()
         self.init_theme()
-        self.setWindowTitle("Легенды Пармы — регистрация")
+        self.setWindowTitle(tr("Легенды Пармы — регистрация"))
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         ui = self.ui
         ui.passw_in.setEchoMode(QLineEdit.EchoMode.Password)
@@ -457,7 +627,7 @@ class RegisterWindow(ThemedWindow):
         except services.ValidationError as exc:
             for key, widget in fields.items():
                 mark_invalid(widget, key in exc.errors, exc.errors.get(key, ""))
-            ui.lbl_error.setText("\n".join(exc.errors.values()))
+            ui.lbl_error.setText("\n".join(tr(message) for message in exc.errors.values()))
             ui.lbl_error.show()
             return
         show_validation_reset(fields)
@@ -477,12 +647,135 @@ def show_validation_reset(fields: dict) -> None:
         mark_invalid(widget, False)
 
 
-LAST_ROUTE_FILTERS: dict[str, Any] = {
+ROUTE_FILTER_DEFAULTS: dict[str, Any] = {
     "search": "",
     "route_type": "",
     "region": "",
     "show_deleted": False,
 }
+
+
+def route_filter_preferences(settings: Optional[QSettings] = None) -> dict[str, Any]:
+    stored = (settings or QSettings()).value("filters/routes", {})
+    if not isinstance(stored, dict):
+        stored = {}
+    deleted = stored.get("show_deleted", False)
+    if isinstance(deleted, str):
+        deleted = deleted.casefold() in ("1", "true", "yes")
+    return {
+        "search": str(stored.get("search", "")),
+        "route_type": str(stored.get("route_type", "")),
+        "region": str(stored.get("region", "")),
+        "show_deleted": bool(deleted),
+    }
+
+
+def save_route_filter_preferences(
+    filters: dict[str, Any], settings: Optional[QSettings] = None
+) -> None:
+    normalized = {
+        "search": str(filters.get("search", "")).strip(),
+        "route_type": str(filters.get("route_type", "")),
+        "region": str(filters.get("region", "")),
+        "show_deleted": bool(filters.get("show_deleted", False)),
+    }
+    (settings or QSettings()).setValue("filters/routes", normalized)
+
+
+def import_mapping_preferences(
+    dataset: str, settings: Optional[QSettings] = None
+) -> dict[str, str]:
+    if dataset not in services.IMPORT_FIELDS:
+        raise ValueError("Неизвестный набор данных")
+    stored = (settings or QSettings()).value(f"import/mappings/{dataset}", {})
+    if not isinstance(stored, dict):
+        return {}
+    return {
+        target: source
+        for target, source in stored.items()
+        if target in services.IMPORT_FIELDS[dataset] and isinstance(source, str)
+    }
+
+
+def save_import_mapping_preferences(
+    dataset: str, mapping: dict[str, str], settings: Optional[QSettings] = None
+) -> None:
+    if dataset not in services.IMPORT_FIELDS:
+        raise ValueError("Неизвестный набор данных")
+    if any(target not in services.IMPORT_FIELDS[dataset] for target in mapping):
+        raise ValueError("Сопоставление содержит неизвестное поле")
+    (settings or QSettings()).setValue(f"import/mappings/{dataset}", mapping)
+
+
+def export_template_preferences(
+    dataset: str, settings: Optional[QSettings] = None
+) -> dict[str, Any]:
+    if dataset not in DATASETS:
+        raise ValueError("Неизвестный набор данных")
+    stored = (settings or QSettings()).value(f"export/templates/{dataset}", {})
+    if not isinstance(stored, dict) or not stored:
+        return {}
+    valid_columns = {field for field, _label in DATASETS[dataset]["columns"]}
+    columns = stored.get("columns", [])
+    if not isinstance(columns, list):
+        columns = []
+    return {
+        "format": stored.get("format") if stored.get("format") in EXPORT_FORMATS else None,
+        "columns": [
+            column for column in columns
+            if isinstance(column, str) and column in valid_columns
+        ],
+        "encoding": (
+            stored.get("encoding")
+            if stored.get("encoding") in services.CSV_ENCODINGS.values()
+            else "utf-8-sig"
+        ),
+        "delimiter": (
+            stored.get("delimiter")
+            if stored.get("delimiter") in services.CSV_DELIMITERS.values()
+            else ";"
+        ),
+        "selected_only": bool(stored.get("selected_only", False)),
+    }
+
+
+def save_export_template_preferences(
+    dataset: str, template: dict[str, Any], settings: Optional[QSettings] = None
+) -> None:
+    if dataset not in DATASETS:
+        raise ValueError("Неизвестный набор данных")
+    valid_columns = {field for field, _label in DATASETS[dataset]["columns"]}
+    columns = template.get("columns", [])
+    if not isinstance(columns, list):
+        raise ValueError("Список колонок шаблона задан неверно")
+    if any(not isinstance(column, str) or column not in valid_columns for column in columns):
+        raise ValueError("Шаблон содержит неизвестную колонку")
+    export_format = template.get("format")
+    if export_format not in EXPORT_FORMATS:
+        raise ValueError("Неизвестный формат экспорта")
+    encoding = template.get("encoding", "utf-8-sig")
+    delimiter = template.get("delimiter", ";")
+    selected_only = template.get("selected_only", False)
+    if encoding not in services.CSV_ENCODINGS.values():
+        raise ValueError("Неподдерживаемая кодировка CSV")
+    if delimiter not in services.CSV_DELIMITERS.values():
+        raise ValueError("Неподдерживаемый разделитель CSV")
+    if not isinstance(selected_only, bool):
+        raise ValueError("Флаг выбранных строк задан неверно")
+    (settings or QSettings()).setValue(
+        f"export/templates/{dataset}",
+        {
+            "format": export_format,
+            "columns": list(dict.fromkeys(columns)),
+            "encoding": encoding,
+            "delimiter": delimiter,
+            "selected_only": selected_only,
+        },
+    )
+
+
+LAST_ROUTE_FILTERS: dict[str, Any] = route_filter_preferences()
+LAST_SELECTED_ROUTE_IDS: list[int] = []
 
 
 def open_main_window(source: QMainWindow) -> None:
@@ -500,10 +793,25 @@ class RouteDirectoryWindow(ListWindow):
         ui = self.ui
         session = get_session()
         self._routes: dict[int, dict] = {}
+        self._all_routes: list[dict] = []
+        self._page = 0
+        self._page_size = 100
+        self._pending_region = ""
         self._can_write = bool(session and not session.is_guest)
+        self._previous_page = ui.btn_previous_page
+        self._next_page = ui.btn_next_page
         setup_table(ui.tableWidget, sortable=True)
+        ui.tableWidget.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self._previous_page.clicked.connect(lambda: self.change_page(-1))
+        self._next_page.clicked.connect(lambda: self.change_page(1))
         ui.typeSelect.addItems(ROUTE_TYPES)
         ui.chk_deleted.setVisible(bool(session and session.is_admin))
+        saved = route_filter_preferences()
+        ui.searchInput.setText(saved["search"])
+        if saved["route_type"] in ROUTE_TYPES:
+            ui.typeSelect.setCurrentText(saved["route_type"])
+        self._pending_region = saved["region"]
+        ui.chk_deleted.setChecked(saved["show_deleted"] and ui.chk_deleted.isVisible())
         ui.btn_add_route.setVisible(self._can_write)
         ui.btn_edit.setVisible(self._can_write)
         ui.btn_delete.setVisible(self._can_write)
@@ -514,10 +822,11 @@ class RouteDirectoryWindow(ListWindow):
         ui.btn_reset.clicked.connect(self.reset_filters)
         ui.tableWidget.itemSelectionChanged.connect(self.on_select)
         ui.tableWidget.cellDoubleClicked.connect(lambda *_: self.open_card())
-        ui.typeSelect.currentIndexChanged.connect(lambda _i: self.reload())
-        ui.regionSelect.currentIndexChanged.connect(lambda _i: self.reload())
-        ui.chk_deleted.toggled.connect(lambda _c: self.reload())
+        ui.typeSelect.currentIndexChanged.connect(lambda _i: self.filters_changed())
+        ui.regionSelect.currentIndexChanged.connect(lambda _i: self.filters_changed())
+        ui.chk_deleted.toggled.connect(lambda _c: self.filters_changed())
         self._search = SearchDelay(self, ui.searchInput)
+        bind_shortcut(self, "find", ui.searchInput.setFocus)
         self.on_select()
         self.reload()
 
@@ -526,46 +835,81 @@ class RouteDirectoryWindow(ListWindow):
         current = {
             "search": ui.searchInput.text().strip(),
             "route_type": ui.typeSelect.currentText() if ui.typeSelect.currentIndex() > 0 else "",
-            "region": ui.regionSelect.currentText() if ui.regionSelect.currentIndex() > 0 else "",
+            "region": (
+                ui.regionSelect.currentText()
+                if ui.regionSelect.currentIndex() > 0 else self._pending_region
+            ),
             "show_deleted": ui.chk_deleted.isVisible() and ui.chk_deleted.isChecked(),
         }
         LAST_ROUTE_FILTERS.update(current)
+        save_route_filter_preferences(current)
         return current
 
     @staticmethod
     def fetch(filters: dict) -> dict:
-        return {
-            "routes": RouteRepo.list(**filters),
-            "regions": RouteRepo.regions(),
-            "total": RouteRepo.count(filters["show_deleted"]),
-        }
+        return RouteRepo.catalog(**filters)
 
     def reload(self) -> None:
         self.load(self.fetch, self.show_routes, self.filters())
 
+    def filters_changed(self) -> None:
+        LAST_SELECTED_ROUTE_IDS.clear()
+        self._page = 0
+        self.reload()
+
+    def change_page(self, delta: int) -> None:
+        self._page += delta
+        self.render_routes()
+
     def show_routes(self, data: dict) -> None:
         ui = self.ui
         self.update_regions(data["regions"])
-        routes = data["routes"]
-        self._routes = {r["id"]: r for r in routes}
-        ui.footerLabel.setText(f"Показано {len(routes)} из {data['total']}")
-        if not routes:
+        self._all_routes = data["routes"]
+        self._routes = {r["id"]: r for r in self._all_routes}
+        self.render_routes()
+        if not self._all_routes:
             filtered = any(self.filters().values())
-            ui.lblEmptyTitle.setText("Ничего не найдено" if filtered else "Маршрутов пока нет")
+            ui.lblEmptyTitle.setText(tr("Ничего не найдено" if filtered else "Маршрутов пока нет"))
             ui.lblEmptySub.setText(
-                "Измените фильтры" if filtered else "Добавьте первый маршрут кнопкой «+ Новый маршрут»"
+                tr("Измените фильтры")
+                if filtered else tr("Добавьте первый маршрут кнопкой «+ Новый маршрут»")
             )
             fill_table(ui.tableWidget, [])
             self.on_select()
             self.set_state(STATE_EMPTY)
             return
+        self.set_state(STATE_NORMAL)
+
+    def render_routes(self) -> None:
+        ui = self.ui
+        routes, page_count = services.paginate_records(
+            self._all_routes, self._page, self._page_size
+        )
+        self._page = min(max(self._page, 0), page_count - 1)
         rows = []
+        if not routes:
+            ui.footerLabel.setText(tr("Показано 0 из 0"))
+            self._previous_page.setEnabled(False)
+            self._next_page.setEnabled(False)
+            fill_table(ui.tableWidget, [])
+            self.on_select()
+            return
+        start = self._page * self._page_size + 1
+        end = start + len(routes) - 1
+        ui.footerLabel.setText(
+            tr("Показано {start}–{end} из {total} · Страница {page} из {pages}").format(
+                start=start, end=end, total=len(self._all_routes),
+                page=self._page + 1, pages=page_count,
+            )
+        )
+        self._previous_page.setEnabled(self._page > 0)
+        self._next_page.setEnabled(self._page + 1 < page_count)
         for route in routes:
             deleted = bool(route["is_deleted"])
             rating = float(route["avg_rating"])
             cells = [
-                table_item(route["name"] + (" (удалён)" if deleted else ""), route["name"].casefold(), route["id"]),
-                table_item(route["route_type"]),
+                table_item(route["name"] + (f" ({tr('удалён')})" if deleted else ""), route["name"].casefold(), route["id"]),
+                table_item(tr(route["route_type"])),
                 table_item(fmt_num(route["distance_km"]), float(route["distance_km"]), align=RIGHT),
                 table_item(fmt_num(route["duration_h"]), float(route["duration_h"]), align=RIGHT),
                 table_item(route["region"]),
@@ -577,11 +921,10 @@ class RouteDirectoryWindow(ListWindow):
             rows.append(cells)
         fill_table(ui.tableWidget, rows)
         self.on_select()
-        self.set_state(STATE_NORMAL)
 
     def update_regions(self, regions: list[str]) -> None:
         combo = self.ui.regionSelect
-        current = combo.currentText() if combo.currentIndex() > 0 else ""
+        current = combo.currentText() if combo.currentIndex() > 0 else self._pending_region
         combo.blockSignals(True)
         while combo.count() > 1:
             combo.removeItem(1)
@@ -589,6 +932,8 @@ class RouteDirectoryWindow(ListWindow):
         index = combo.findText(current) if current else 0
         combo.setCurrentIndex(max(index, 0))
         combo.blockSignals(False)
+        if combo.currentIndex() > 0:
+            self._pending_region = ""
 
     def reset_filters(self) -> None:
         ui = self.ui
@@ -607,18 +952,27 @@ class RouteDirectoryWindow(ListWindow):
         return self._routes.get(route_id) if route_id is not None else None
 
     def on_select(self) -> None:
+        selected_ids = []
+        for index in self.ui.tableWidget.selectionModel().selectedRows(0):
+            item = self.ui.tableWidget.item(index.row(), 0)
+            route_id = item.data(Qt.ItemDataRole.UserRole) if item else None
+            if isinstance(route_id, int):
+                selected_ids.append(route_id)
+        LAST_SELECTED_ROUTE_IDS[:] = selected_ids
         ui = self.ui
         route = self.current_route()
         session = get_session()
-        ui.lbl_name.setText(f"Название: {route['name'] if route else '—'}")
-        ui.lbl_type.setText(f"Тип: {route['route_type'] if route else '—'}")
-        ui.lbl_length.setText(f"Протяжённость: {fmt_num(route['distance_km']) + ' км' if route else '—'}")
+        ui.lbl_name.setText(f"{tr('Название')}: {route['name'] if route else '—'}")
+        ui.lbl_type.setText(f"{tr('Тип')}: {tr(route['route_type']) if route else '—'}")
+        ui.lbl_length.setText(
+            f"{tr('Протяжённость')}: {fmt_num(route['distance_km']) + ' км' if route else '—'}"
+        )
         ui.btn_open.setEnabled(route is not None)
         deleted = bool(route and route["is_deleted"])
         can_edit = bool(route and session and session.can_edit_route(route["user_account_id"]))
         can_restore = bool(deleted and session and session.is_admin)
         ui.btn_edit.setEnabled(can_edit and not deleted)
-        ui.btn_delete.setText("Восстановить" if deleted else "Удалить")
+        ui.btn_delete.setText(tr("Восстановить" if deleted else "Удалить"))
         ui.btn_delete.setEnabled(can_restore if deleted else can_edit)
 
     @guarded
@@ -706,7 +1060,7 @@ class RouteCardWindow(BaseWindow):
         zone.setStretch(0, 3)
         zone.setStretch(1, 5)
         ui.lbl_temp.setText("—")
-        ui.lbl_weather_desc.setText("Загрузка…")
+        ui.lbl_weather_desc.setText(tr("Загрузка…"))
         ui.lbl_weather_cache.setText("")
         ui.btn_back.clicked.connect(self.close)
         ui.btn_edit.clicked.connect(self.edit_route)
@@ -748,9 +1102,9 @@ class RouteCardWindow(BaseWindow):
         self._route, self._points = route, points
         ui = self.ui
         deleted = bool(route["is_deleted"])
-        ui.lbl_route_title.setText(route["name"] + (" (удалён)" if deleted else ""))
+        ui.lbl_route_title.setText(route["name"] + (f" ({tr('удалён')})" if deleted else ""))
         ui.lbl_route_props.setText(
-            f"{route['route_type']} · {fmt_num(route['distance_km'])} км · "
+            f"{tr(route['route_type'])} · {fmt_num(route['distance_km'])} км · "
             f"{fmt_num(route['duration_h'])} ч · {route['region']}"
         )
         self.show_description()
@@ -759,7 +1113,7 @@ class RouteCardWindow(BaseWindow):
         self.apply_rights(route)
         ui.map_view.set_points(points)
         if not points:
-            ui.lbl_weather_desc.setText("Нет точек для запроса погоды")
+            ui.lbl_weather_desc.setText(tr("Нет точек для запроса погоды"))
             ui.btn_update_weather.setEnabled(False)
         elif not self._external_loaded:
             self._external_loaded = True
@@ -792,7 +1146,7 @@ class RouteCardWindow(BaseWindow):
         if self._wiki_text:
             title = f" — {self._wiki_title}" if self._wiki_title else ""
             blocks.append(f"Wikimedia{title}\n{self._wiki_text}")
-        self.ui.lbl_route_desc.setPlainText("\n\n".join(blocks) or "Описание отсутствует")
+        self.ui.lbl_route_desc.setPlainText("\n\n".join(blocks) or tr("Описание отсутствует"))
 
     def show_photos(self, photos: list[tuple[dict, bytes]]) -> None:
         lst = self.ui.list_photos
@@ -805,7 +1159,7 @@ class RouteCardWindow(BaseWindow):
             item = QListWidgetItem(QIcon(pixmap), f"{photo['title'][:40]}\n{credit[:50]}")
             item.setData(Qt.ItemDataRole.UserRole, photo)
             item.setData(Qt.ItemDataRole.UserRole + 1, pixmap)
-            item.setToolTip("Двойной щелчок показывает фото крупнее")
+            item.setToolTip(tr("Двойной щелчок показывает фото крупнее"))
             lst.addItem(item)
         lst.setVisible(lst.count() > 0)
 
@@ -813,20 +1167,20 @@ class RouteCardWindow(BaseWindow):
         photo = item.data(Qt.ItemDataRole.UserRole)
         lines = [photo["title"]]
         if photo.get("author"):
-            lines.append(f"Автор: {photo['author']}")
+            lines.append(tr("Автор: {author}").format(author=photo["author"]))
         if photo.get("license"):
-            lines.append(f"Лицензия: {photo['license']}")
-        lines.append("Источник: Wikimedia Commons")
+            lines.append(tr("Лицензия: {license}").format(license=photo["license"]))
+        lines.append(tr("Источник: Wikimedia Commons"))
         box = QMessageBox(self)
-        box.setWindowTitle("Фото")
+        box.setWindowTitle(tr("Фото"))
         box.setIconPixmap(item.data(Qt.ItemDataRole.UserRole + 1))
         box.setText("\n".join(lines))
-        box.addButton("Закрыть", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(tr("Закрыть"), QMessageBox.ButtonRole.AcceptRole)
         box.exec()
 
     def show_points(self, points: list[dict]) -> None:
         if not points:
-            self.ui.lbl_p1_name.setPlainText("У маршрута пока нет точек")
+            self.ui.lbl_p1_name.setPlainText(tr("У маршрута пока нет точек"))
             return
         self.ui.lbl_p1_name.setPlainText("\n\n".join(
             f"{index}. {p['name']}\n{float(p['latitude']):.4f}, {float(p['longitude']):.4f}"
@@ -837,8 +1191,8 @@ class RouteCardWindow(BaseWindow):
     def show_reviews(self, reviews: list[dict]) -> None:
         ui = self.ui
         if not reviews:
-            ui.lbl_stars.setText("Оценок пока нет")
-            ui.lbl_review_text.setPlainText("Отзывов пока нет")
+            ui.lbl_stars.setText(tr("Оценок пока нет"))
+            ui.lbl_review_text.setPlainText(tr("Отзывов пока нет"))
             return
         average = sum(r["rating"] for r in reviews) / len(reviews)
         ui.lbl_stars.setText(f"{stars(average)} {fmt_num(average)} ({len(reviews)})")
@@ -851,30 +1205,32 @@ class RouteCardWindow(BaseWindow):
     def weather_done(self, result: Optional[dict], error: Optional[Exception]) -> None:
         ui = self.ui
         ui.btn_update_weather.setEnabled(bool(self._points))
-        ui.btn_update_weather.setText("Обновить")
-        result = result or {"temp": None, "error": error_text(error) if error else "Нет данных"}
+        ui.btn_update_weather.setText(tr("Обновить"))
+        result = result or {"temp": None, "error": error_text(error) if error else tr("Нет данных")}
         temp = result.get("temp")
         if temp is None:
             ui.lbl_temp.setText("—")
-            ui.lbl_weather_desc.setText(result.get("error") or "Нет данных о погоде")
-            ui.lbl_weather_cache.setText("Запрос поставлен в очередь синхронизации")
+            ui.lbl_weather_desc.setText(result.get("error") or tr("Нет данных о погоде"))
+            ui.lbl_weather_cache.setText(tr("Запрос поставлен в очередь синхронизации"))
             return
         ui.lbl_temp.setText(f"{float(temp):+.0f}°C")
         parts = [str(result.get("description") or "").capitalize()]
         if result.get("wind_speed") is not None:
-            parts.append(f"ветер {fmt_num(result['wind_speed'])} м/с")
+            parts.append(tr("ветер {speed} м/с").format(speed=fmt_num(result["wind_speed"])))
         if result.get("humidity") is not None:
-            parts.append(f"влажность {result['humidity']} %")
+            parts.append(tr("влажность {humidity} %").format(humidity=result["humidity"]))
         ui.lbl_weather_desc.setText(" · ".join(p for p in parts if p))
         if result.get("_cached"):
-            note = f"Из кеша от {result.get('_cached_at', '—')}"
+            note = tr("Из кеша от {cached_at}").format(cached_at=result.get("_cached_at", "—"))
             if result.get("_error"):
-                note = f"Сервис недоступен. {note}"
+                note = tr("Сервис недоступен. {message}").format(message=note)
             elif result.get("_stale"):
                 note += " (данные устарели)"
             ui.lbl_weather_cache.setText(note)
         else:
-            ui.lbl_weather_cache.setText(f"OpenWeather · обновлено {datetime.now():%H:%M}")
+            ui.lbl_weather_cache.setText(
+                tr("OpenWeather · обновлено {time}").format(time=datetime.now().strftime("%H:%M"))
+            )
 
     def poi_done(self, result: Optional[dict], error: Optional[Exception]) -> None:
         if result:
@@ -896,7 +1252,7 @@ class RouteCardWindow(BaseWindow):
             return
         first = self._points[0]
         self.ui.btn_update_weather.setEnabled(False)
-        self.ui.btn_update_weather.setText("Обновление…")
+        self.ui.btn_update_weather.setText(tr("Обновление…"))
         run_async(api.fetch_weather, self.weather_done,
                   float(first["latitude"]), float(first["longitude"]), False)
 
@@ -966,8 +1322,8 @@ class CreateRouteWindow(BaseWindow):
         self._removed_point_ids: list[int] = []
         self._dirty = False
         ui = self.ui
-        ui.lbl_form_title.setText("Редактирование маршрута" if route_id else "Новый маршрут")
-        ui.name_chart.setText("Редактирование маршрута" if route_id else "Создание маршрута")
+        ui.lbl_form_title.setText(tr("Редактирование маршрута" if route_id else "Новый маршрут"))
+        ui.name_chart.setText(tr("Редактирование маршрута" if route_id else "Создание маршрута"))
         ui.combo_type.addItem("Выберите тип", None)
         for route_type in ROUTE_TYPES:
             ui.combo_type.addItem(route_type, route_type)
@@ -994,6 +1350,7 @@ class CreateRouteWindow(BaseWindow):
         ui.btn_delete_point.clicked.connect(self.delete_point)
         ui.list_points.currentRowChanged.connect(self.on_point_selected)
         ui.btn_save.clicked.connect(self.save)
+        bind_shortcut(self, "save", self.save)
         ui.btn_back.clicked.connect(self.request_close)
         ui.btn_cancel.clicked.connect(self.request_close)
         for signal in (
@@ -1188,12 +1545,14 @@ class AddReviewWindow(BaseWindow):
         super().__init__(Ui_AddReview, nested=True)
         self.route_id = route_id
         ui = self.ui
-        ui.lbl_modal_title.setText(f"Отзыв о маршруте «{route_name}»")
+        ui.lbl_modal_title.setText(
+            tr("Отзыв о маршруте «{route}»").format(route=route_name)
+        )
         ui.input_rating.setCurrentIndex(4)
         if existing:
             ui.input_rating.setCurrentIndex(int(existing["rating"]) - 1)
             ui.input_review.setPlainText(existing["review_text"])
-            ui.btn_publish.setText("Сохранить изменения")
+            ui.btn_publish.setText(tr("Сохранить изменения"))
         ui.btn_publish.clicked.connect(self.publish)
         ui.btn_cancel.clicked.connect(self.close)
 
@@ -1229,6 +1588,7 @@ class TourListWindow(ListWindow):
         ui.tableWidget.itemSelectionChanged.connect(self.on_select)
         ui.tableWidget.cellDoubleClicked.connect(lambda *_: self.open_card())
         self._search = SearchDelay(self, ui.searchInput)
+        bind_shortcut(self, "find", ui.searchInput.setFocus)
         self.on_select()
         self.reload()
 
@@ -1240,9 +1600,10 @@ class TourListWindow(ListWindow):
         self._tours = {t["id"]: t for t in tours}
         if not tours:
             searching = bool(ui.searchInput.text().strip())
-            ui.lblEmptyTitle.setText("Ничего не найдено" if searching else "Туров пока нет")
+            ui.lblEmptyTitle.setText(tr("Ничего не найдено" if searching else "Туров пока нет"))
             ui.lblEmptySub.setText(
-                "Измените запрос" if searching else "Создайте тур кнопкой «+ Новый тур»"
+                tr("Измените запрос") if searching
+                else tr("Создайте тур кнопкой «+ Новый тур»")
             )
             fill_table(ui.tableWidget, [])
             self.on_select()
@@ -1253,7 +1614,7 @@ class TourListWindow(ListWindow):
                 table_item(t["name"], t["name"].casefold(), t["id"]),
                 table_item(fmt_date(t["start_date"]), t["start_date"].toordinal()),
                 table_item(fmt_date(t["end_date"]), t["end_date"].toordinal()),
-                table_item(t["status"]),
+                table_item(tr(t["status"])),
             ]
             for t in tours
         ]
@@ -1271,11 +1632,13 @@ class TourListWindow(ListWindow):
         if tour:
             ui.lbl_selected_title.setText(tour["name"])
             ui.lbl_selected_desc.setText(
-                f"Маршрутов: {tour['route_count']} · Организатор: {tour['organizer']}"
+                tr("Маршрутов: {count} · Организатор: {organizer}").format(
+                    count=tour["route_count"], organizer=tour["organizer"]
+                )
             )
         else:
-            ui.lbl_selected_title.setText("Выбранный тур")
-            ui.lbl_selected_desc.setText("Выберите тур в списке")
+            ui.lbl_selected_title.setText(tr("Выбранный тур"))
+            ui.lbl_selected_desc.setText(tr("Выберите тур в списке"))
         ui.btn_open_left.setEnabled(tour is not None)
         ui.btn_edit_left.setEnabled(bool(tour and services.can_edit_tour(get_session(), tour)))
 
@@ -1301,16 +1664,20 @@ class CreateTourWindow(BaseWindow):
         super().__init__(Ui_CreateTour, nested=True)
         self.tour_id = tour_id
         ui = self.ui
-        ui.lbl_form_title.setText("Редактирование тура" if tour_id else "Планирование тура")
-        ui.name_chart.setText("Редактирование тура" if tour_id else "Планирование тура")
+        ui.lbl_form_title.setText(tr("Редактирование тура" if tour_id else "Планирование тура"))
+        ui.name_chart.setText(tr("Редактирование тура" if tour_id else "Планирование тура"))
         ui.listRoutes.clear()
         for edit in (ui.dateStart, ui.dateEnd):
             edit.setCalendarPopup(True)
-            edit.setDisplayFormat("dd.MM.yyyy")
+            edit.setDisplayFormat("MM/dd/yyyy" if current_language() == "en" else "dd.MM.yyyy")
             edit.setDate(QDate.currentDate())
         ui.comboStatus.clear()
         for status in TourRepo.statuses():
-            ui.comboStatus.addItem(status["name"], status["id"])
+            ui.comboStatus.addItem(tr(status["name"]), status["id"])
+        if tour_id is None:
+            planned_index = ui.comboStatus.findText(tr(services.TOUR_STATUS_PLANNED))
+            if planned_index >= 0:
+                ui.comboStatus.setCurrentIndex(planned_index)
         selected: set[int] = {preselect_route_id} if preselect_route_id else set()
         routes = RouteRepo.list()
         if tour_id is not None:
@@ -1328,9 +1695,9 @@ class CreateTourWindow(BaseWindow):
             known = {r["id"] for r in routes}
             routes += [dict(r, is_deleted=1) for r in tour_routes if r["id"] not in known]
         for route in routes:
-            title = f"{route['name']} · {route['route_type']} · {fmt_num(route['distance_km'])} км"
+            title = f"{route['name']} · {tr(route['route_type'])} · {fmt_num(route['distance_km'])} км"
             if route["is_deleted"]:
-                title += " (удалён)"
+                title += f" ({tr('удалён')})"
             item = QListWidgetItem(title)
             item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable
                           | Qt.ItemFlag.ItemIsSelectable)
@@ -1381,7 +1748,7 @@ class TourCardWindow(BaseWindow):
         self._statuses: list[dict] = []
         ui = self.ui
         setup_table(ui.routesTable, stretch=0)
-        ui.routesTable.horizontalHeaderItem(4).setText("Регион")
+        ui.routesTable.horizontalHeaderItem(4).setText(tr("Регион"))
         ui.btn_back.clicked.connect(self.close)
         ui.btn_change_status.clicked.connect(self.change_status)
         ui.btn_edit.clicked.connect(self.edit_tour)
@@ -1420,9 +1787,9 @@ class TourCardWindow(BaseWindow):
         ui.lbl_main_title.setText(tour["name"])
         ui.lbl_meta.setText(
             f"{fmt_date(tour['start_date'])} — {fmt_date(tour['end_date'])} · "
-            f"Организатор: {tour['organizer']}"
+            f"{tr('Организатор')}: {tour['organizer']}"
         )
-        ui.lbl_status_badge.setText(tour["status"])
+        ui.lbl_status_badge.setText(tr(tour["status"]))
         ui.lbl_stat_start_value.setText(fmt_date(tour["start_date"]))
         ui.lbl_stat_end_value.setText(fmt_date(tour["end_date"]))
         ui.lbl_stat_org_value.setText(tour["organizer"])
@@ -1430,14 +1797,16 @@ class TourCardWindow(BaseWindow):
         distance = sum(float(r["distance_km"]) for r in routes)
         duration = sum(float(r["duration_h"]) for r in routes)
         ui.lbl_desc_text.setText(
-            f"Маршрутов в туре: {len(routes)}. Общая протяжённость: {fmt_num(distance)} км, "
-            f"суммарное время в пути: {fmt_num(duration)} ч."
-            if routes else "В туре нет маршрутов."
+            tr(
+                "Маршрутов в туре: {count}. Общая протяжённость: {distance} км, "
+                "суммарное время в пути: {duration} ч."
+            ).format(count=len(routes), distance=fmt_num(distance), duration=fmt_num(duration))
+            if routes else tr("В туре нет маршрутов.")
         )
         fill_table(ui.routesTable, [
             [
-                table_item(r["name"] + (" (удалён)" if r["is_deleted"] else ""), row_id=r["id"]),
-                table_item(r["route_type"]),
+                table_item(r["name"] + (f" ({tr('удалён')})" if r["is_deleted"] else ""), row_id=r["id"]),
+                table_item(tr(r["route_type"])),
                 table_item(fmt_num(r["distance_km"]), align=RIGHT),
                 table_item(fmt_num(r["duration_h"]), align=RIGHT),
                 table_item(r["region"]),
@@ -1452,7 +1821,8 @@ class TourCardWindow(BaseWindow):
 
     @guarded
     def change_status(self) -> None:
-        names = [s["name"] for s in self._statuses]
+        available = services.available_tour_statuses(self._tour["status"])
+        names = [s["name"] for s in self._statuses if s["name"] in available]
         current = names.index(self._tour["status"]) if self._tour["status"] in names else 0
         picked = choose(self, "Статус тура", "Новый статус:", names, current)
         if picked is None or picked == self._tour["status"]:
@@ -1514,6 +1884,75 @@ def safe_file_name(name: str) -> str:
     return re.sub(r'[\\/:*?"<>|]', "_", name).strip() or "export"
 
 
+class ImportMappingDialog(QDialog):
+    def __init__(self, parent: QWidget, dataset: str, preview: dict) -> None:
+        super().__init__(parent)
+        self.ui = Ui_ImportMappingDialog()
+        self.ui.setupUi(self)
+        self.dataset = dataset
+        self._combos: dict[str, QComboBox] = {}
+        self.ui.lblSummary.setText(
+            tr("В файле {total} строк. Сопоставьте поля и проверьте первые строки:").format(
+                total=preview["total"]
+            )
+        )
+        headers = preview["headers"]
+        saved = import_mapping_preferences(dataset)
+        for field in services.IMPORT_FIELDS[dataset]:
+            combo = QComboBox(self)
+            combo.addItem(tr("Не импортировать"), "")
+            for header in headers:
+                combo.addItem(header, header)
+            source = field if field in headers else saved.get(field)
+            suggested = next(
+                (i for i in range(1, combo.count()) if combo.itemData(i) == source), 0
+            )
+            combo.setCurrentIndex(suggested)
+            self._combos[field] = combo
+            required = field in services.IMPORT_REQUIRED[dataset]
+            label = services.IMPORT_FIELD_LABELS.get(field, field)
+            self.ui.fieldLayout.addRow(label + (" *" if required else ""), combo)
+
+        table = self.ui.previewTable
+        table.setRowCount(len(preview["rows"]))
+        table.setColumnCount(len(headers))
+        table.setHorizontalHeaderLabels(headers)
+        for row_index, row in enumerate(preview["rows"]):
+            for column_index, header in enumerate(headers):
+                value = row.get(header)
+                table.setItem(
+                    row_index, column_index,
+                    QTableWidgetItem("" if value is None else str(value)),
+                )
+        table.resizeColumnsToContents()
+        self.ui.btn_accept.clicked.connect(self.accept)
+        self.ui.btn_cancel.clicked.connect(self.reject)
+
+    def mapping(self) -> dict[str, str]:
+        return {
+            str(combo.currentData()): field
+            for field, combo in self._combos.items()
+            if combo.currentData()
+        }
+
+    def accept(self) -> None:
+        missing = [
+            services.IMPORT_FIELD_LABELS.get(field, field)
+            for field in services.IMPORT_REQUIRED[self.dataset]
+            if not self._combos[field].currentData()
+        ]
+        if missing:
+            warn(self, f"Нужно сопоставить обязательные поля: {', '.join(missing)}")
+            return
+        selected_sources = [
+            str(combo.currentData()) for combo in self._combos.values() if combo.currentData()
+        ]
+        if len(selected_sources) != len(set(selected_sources)):
+            warn(self, "Каждая колонка файла может быть сопоставлена только одному полю")
+            return
+        super().accept()
+
+
 class ImportWindow(ModeBarMixin, BaseWindow):
     TAB_INDEX = 2
     MODE = "import"
@@ -1524,6 +1963,9 @@ class ImportWindow(ModeBarMixin, BaseWindow):
         super().__init__(Ui_Import)
         ui = self.ui
         self._path: Optional[str] = None
+        self._preview: Optional[dict] = None
+        self._mapping: Optional[dict[str, str]] = None
+        self._mapping_dataset: Optional[str] = None
         self.setup_mode_bar()
         ui.comboType.removeItem(0)
         setup_table(ui.errorTable, stretch=2)
@@ -1531,10 +1973,13 @@ class ImportWindow(ModeBarMixin, BaseWindow):
         set_banner(ui, "success", None)
         set_banner(ui, "error", None)
         ui.btn_import.setEnabled(False)
+        self.progress = ui.progressImport
         ui.dropArea.setCursor(Qt.CursorShape.PointingHandCursor)
         ui.dropArea.installEventFilter(self)
         self.setAcceptDrops(True)
-        ui.btn_import.clicked.connect(self.start_import)
+        ui.btn_import.clicked.connect(self.import_button_clicked)
+        ui.comboType.currentIndexChanged.connect(self.dataset_changed)
+        bind_shortcut(self, "import", self.choose_file)
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         if obj is self.ui.dropArea and event.type() == QEvent.Type.MouseButtonRelease:
@@ -1554,7 +1999,8 @@ class ImportWindow(ModeBarMixin, BaseWindow):
 
     def choose_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
-            self, "Выберите файл для импорта", "", "Данные (*.csv *.xlsx *.json);;Все файлы (*)"
+            self, tr("Выберите файл для импорта"), "",
+            tr("Данные (*.csv *.xlsx *.json);;Все файлы (*)")
         )
         if path:
             self.set_file(path)
@@ -1565,12 +2011,95 @@ class ImportWindow(ModeBarMixin, BaseWindow):
             return
         ui = self.ui
         self._path = path
+        self._preview = None
+        self._mapping = None
+        self._mapping_dataset = None
         ui.lbl_drop_main.setText(Path(path).name)
-        ui.lbl_drop_sub.setText("Нажмите, чтобы выбрать другой файл")
-        ui.btn_import.setEnabled(True)
+        ui.lbl_drop_sub.setText(tr("Нажмите, чтобы выбрать другой файл"))
+        self.prepare_import()
         set_banner(ui, "success", None)
         set_banner(ui, "error", None)
         ui.errorTable.hide()
+
+    def current_dataset(self) -> str:
+        return self.DATASET_KEYS[self.ui.comboType.currentIndex()]
+
+    def dataset_changed(self, *_args: Any) -> None:
+        self._preview = None
+        self._mapping = None
+        self._mapping_dataset = None
+        if self._path:
+            self.prepare_import()
+
+    def prepare_import(self) -> None:
+        if not self._path:
+            return
+        ui = self.ui
+        ui.comboType.setEnabled(False)
+        self.progress.show()
+        ui.btn_import.setText(tr("Чтение файла…"))
+        ui.btn_import.setEnabled(False)
+        run_async(
+            services.preview_import_file,
+            self.preview_ready,
+            self._path,
+            self.current_dataset(),
+        )
+
+    def preview_ready(
+        self, preview: Optional[dict], error: Optional[Exception]
+    ) -> None:
+        ui = self.ui
+        ui.comboType.setEnabled(True)
+        self.progress.hide()
+        if error is not None or preview is None:
+            self._preview = None
+            self._mapping = None
+            self._mapping_dataset = None
+            ui.btn_import.setText(tr("Повторить предпросмотр"))
+            ui.btn_import.setEnabled(True)
+            set_banner(ui, "error", error_text(error) if error else "Не удалось прочитать файл")
+            return
+        self._preview = preview
+        self.open_mapping_dialog()
+
+    def open_mapping_dialog(self) -> None:
+        if self._preview is None:
+            self.prepare_import()
+            return
+        dataset = self.current_dataset()
+        dialog = ImportMappingDialog(self, dataset, self._preview)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._mapping = dialog.mapping()
+            self._mapping_dataset = dataset
+            save_import_mapping_preferences(
+                dataset, {target: source for source, target in self._mapping.items()}
+            )
+            self.ui.btn_import.setText(tr("Импортировать"))
+            self.ui.btn_import.setEnabled(True)
+            set_banner(
+                self.ui, "success",
+                tr("Предпросмотр: {total} строк. Сопоставление колонок готово.").format(
+                    total=self._preview["total"]
+                ),
+            )
+        else:
+            self._mapping = None
+            self._mapping_dataset = None
+            self.ui.btn_import.setText(tr("Сопоставить колонки"))
+            self.ui.btn_import.setEnabled(True)
+
+    def import_button_clicked(self) -> None:
+        if not self._path:
+            warn(self, "Сначала выберите файл")
+            return
+        if self._mapping is None or self._mapping_dataset != self.current_dataset():
+            if self._preview is None:
+                self.prepare_import()
+            else:
+                self.open_mapping_dialog()
+            return
+        self.start_import()
 
     @guarded
     def start_import(self) -> None:
@@ -1578,32 +2107,47 @@ class ImportWindow(ModeBarMixin, BaseWindow):
             warn(self, "Сначала выберите файл")
             return
         ui = self.ui
-        dataset = self.DATASET_KEYS[ui.comboType.currentIndex()]
+        dataset = self.current_dataset()
         ui.btn_import.setEnabled(False)
-        ui.btn_import.setText("Импорт…")
+        ui.btn_import.setText(tr("Импорт…"))
+        ui.comboType.setEnabled(False)
+        self.progress.show()
         set_banner(ui, "success", None)
         set_banner(ui, "error", None)
         ui.errorTable.hide()
-        run_async(services.import_data, self.imported, get_session(), self._path, dataset)
+        run_async(
+            services.import_data, self.imported, get_session(), self._path, dataset,
+            self._mapping,
+        )
 
     def imported(self, result: Optional[services.ImportResult], error: Optional[Exception]) -> None:
         ui = self.ui
+        ui.comboType.setEnabled(True)
+        self.progress.hide()
         ui.btn_import.setEnabled(True)
-        ui.btn_import.setText("Импортировать")
+        ui.btn_import.setText(tr("Импортировать"))
         if error is not None or result is None:
-            set_banner(ui, "error", error_text(error) if error else "Не удалось выполнить импорт")
+            set_banner(ui, "error", error_text(error) if error else tr("Не удалось выполнить импорт"))
             return
         if result.ok:
-            set_banner(ui, "success", f"{DATASETS[result.dataset]['title']}: {result.summary()}")
+            set_banner(
+                ui, "success",
+                f"{tr(DATASETS[result.dataset]['title'])}: {result.summary()}",
+            )
             return
         line, column, reason = result.errors[0]
-        where = f"Строка {line}, поле «{column}»" if line else "Импорт"
+        where = (
+            tr("Строка {line}, поле «{column}»").format(line=line, column=column)
+            if line else tr("Импорт")
+        )
         set_banner(
             ui, "error",
-            f"{where}: {reason}. Ошибок: {len(result.errors)}. Данные не импортированы.",
+            tr("{where}: {reason}. Ошибок: {count}. Данные не импортированы.").format(
+                where=where, reason=tr(reason), count=len(result.errors)
+            ),
         )
         fill_table(ui.errorTable, [
-            [table_item(str(line_no) if line_no else "—"), table_item(column), table_item(reason)]
+            [table_item(str(line_no) if line_no else "—"), table_item(tr(column)), table_item(tr(reason))]
             for line_no, column, reason in result.errors
         ])
         ui.errorTable.show()
@@ -1618,33 +2162,105 @@ class ExportWindow(ModeBarMixin, BaseWindow):
         super().__init__(Ui_Export)
         ui = self.ui
         self._checks = [ui.chkCol1, ui.chkCol2, ui.chkCol3, ui.chkCol4, ui.chkCol5, ui.chkCol6]
+        self.progress = ui.progressExport
         self.setup_mode_bar()
+        self.selected_only = ui.selectedRoutesOnly
         ui.comboDataset.removeItem(0)
         ui.comboFormat.clear()
         ui.comboFormat.addItems(EXPORT_FORMATS)
+        self.csv_encoding = ui.csvEncoding
+        self.csv_delimiter = ui.csvDelimiter
+        self.csv_encoding_label = ui.lbl_csv_encoding
+        self.csv_delimiter_label = ui.lbl_csv_delimiter
+        self._loading_export_preferences = False
         set_banner(ui, "success", None)
         set_banner(ui, "error", None)
         ui.comboDataset.currentIndexChanged.connect(self.dataset_changed)
         ui.comboFormat.currentIndexChanged.connect(self.format_changed)
+        self.selected_only.toggled.connect(self.save_export_template)
+        self.csv_encoding.currentIndexChanged.connect(self.save_export_template)
+        self.csv_delimiter.currentIndexChanged.connect(self.save_export_template)
+        for check in self._checks:
+            check.toggled.connect(self.save_export_template)
         ui.btn_browse.clicked.connect(self.browse)
         ui.btn_export.clicked.connect(self.start_export)
+        bind_shortcut(self, "export", self.start_export)
         self.dataset_changed()
 
     def dataset_key(self) -> str:
         return self.DATASET_KEYS[self.ui.comboDataset.currentIndex()]
 
     def dataset_changed(self, *_args: Any) -> None:
+        self._loading_export_preferences = True
         columns = DATASETS[self.dataset_key()]["columns"]
+        saved = export_template_preferences(self.dataset_key())
+        is_routes = self.dataset_key() == "routes"
+        self.selected_only.setVisible(is_routes)
+        self.selected_only.setChecked(
+            bool(saved.get("selected_only", False)) if saved else False
+        )
+        self.selected_only.setEnabled(bool(LAST_SELECTED_ROUTE_IDS))
         for index, check in enumerate(self._checks):
             check.setVisible(index < len(columns))
             if index < len(columns):
                 check.setText(columns[index][1])
-                check.setChecked(True)
+                field = columns[index][0]
+                check.setChecked(
+                    field in saved["columns"] if "columns" in saved else True
+                )
+        if saved.get("format"):
+            self.ui.comboFormat.setCurrentText(saved["format"])
+        if saved.get("encoding"):
+            self.csv_encoding.setCurrentText(
+                next(
+                    label for label, value in services.CSV_ENCODINGS.items()
+                    if value == saved["encoding"]
+                )
+            )
+        if saved.get("delimiter"):
+            self.csv_delimiter.setCurrentText(
+                next(
+                    label for label, value in services.CSV_DELIMITERS.items()
+                    if value == saved["delimiter"]
+                )
+            )
+        self._loading_export_preferences = False
+        self.format_changed()
+        self.save_export_template()
 
     def format_changed(self, *_args: Any) -> None:
+        is_csv = self.ui.comboFormat.currentText() == "CSV"
+        for widget in (
+            self.csv_encoding_label, self.csv_encoding,
+            self.csv_delimiter_label, self.csv_delimiter,
+        ):
+            widget.setVisible(is_csv)
         path = self.ui.inputPath.text().strip()
         if path:
             self.ui.inputPath.setText(self.with_extension(path))
+        self.save_export_template()
+
+    def save_export_template(self, *_args: Any) -> None:
+        if self._loading_export_preferences:
+            return
+        key = self.dataset_key()
+        columns = [
+            field
+            for (field, _label), check in zip(DATASETS[key]["columns"], self._checks)
+            if check.isChecked()
+        ]
+        if not columns:
+            return
+        save_export_template_preferences(
+            key,
+            {
+                "format": self.ui.comboFormat.currentText(),
+                "columns": columns,
+                "encoding": services.CSV_ENCODINGS[self.csv_encoding.currentText()],
+                "delimiter": services.CSV_DELIMITERS[self.csv_delimiter.currentText()],
+                "selected_only": self.selected_only.isChecked(),
+            },
+        )
 
     def with_extension(self, path: str) -> str:
         extension = FORMAT_EXTENSIONS[self.ui.comboFormat.currentText()]
@@ -1658,7 +2274,7 @@ class ExportWindow(ModeBarMixin, BaseWindow):
         key = self.dataset_key()
         extension = FORMAT_EXTENSIONS[fmt]
         path, _ = QFileDialog.getSaveFileName(
-            self, "Сохранить файл", f"export_{key}{extension}", f"{fmt} (*{extension})"
+            self, tr("Сохранить файл"), f"export_{key}{extension}", f"{fmt} (*{extension})"
         )
         if path:
             self.ui.inputPath.setText(self.with_extension(path))
@@ -1690,12 +2306,23 @@ class ExportWindow(ModeBarMixin, BaseWindow):
         if not columns:
             warn(self, "Выберите хотя бы одну колонку")
             return
+        selected_ids = None
+        if key == "routes" and self.selected_only.isChecked():
+            selected_ids = list(LAST_SELECTED_ROUTE_IDS)
+            if not selected_ids:
+                warn(self, "В каталоге выберите один или несколько маршрутов")
+                return
         ui.btn_export.setEnabled(False)
+        self.progress.show()
         filters = dict(LAST_ROUTE_FILTERS) if key == "routes" else None
         run_async(services.export_data, self.exported, get_session(), key, columns,
-                  ui.comboFormat.currentText(), path, filters)
+                  ui.comboFormat.currentText(), path, filters,
+                  services.CSV_DELIMITERS[self.csv_delimiter.currentText()],
+                  services.CSV_ENCODINGS[self.csv_encoding.currentText()],
+                  selected_ids)
 
     def exported(self, written: Optional[list], error: Optional[Exception]) -> None:
+        self.progress.hide()
         self.ui.btn_export.setEnabled(True)
         if error is not None:
             set_banner(self.ui, "error", error_text(error))
@@ -1743,18 +2370,18 @@ class GpxExportWindow(ModeBarMixin, BaseWindow):
         set_banner(ui, "error", None)
         if route_id is None:
             self._points = []
-            ui.lbl_error_hint.setText("Нет маршрутов для экспорта")
+            ui.lbl_error_hint.setText(tr("Нет маршрутов для экспорта"))
             ui.lbl_error_hint.show()
             ui.btn_export.setEnabled(False)
             return
         self._points = RouteRepo.get_points(route_id)
-        ui.lbl_error_hint.setText("Без точек маршрута экспорт невозможен")
+        ui.lbl_error_hint.setText(tr("Без точек маршрута экспорт невозможен"))
         ui.lbl_error_hint.setVisible(not self._points)
         ui.btn_export.setEnabled(bool(self._points))
 
     def browse(self) -> None:
         name = safe_file_name(self.ui.comboRoute.currentText())
-        path, _ = QFileDialog.getSaveFileName(self, "Сохранить GPX", f"{name}.gpx", "GPX (*.gpx)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("Сохранить GPX"), f"{name}.gpx", "GPX (*.gpx)")
         if path:
             self.ui.inputPath.setText(path if path.lower().endswith(".gpx") else path + ".gpx")
 
@@ -1818,37 +2445,50 @@ class SyncWindow(ListWindow):
         services.require_user(get_session())
         super().__init__(Ui_Sync)
         ui = self.ui
-        self._status = "Готово к синхронизации" if api.is_online() else "Нет соединения"
+        self._status_template = "Готово к синхронизации" if api.is_online() else "Нет соединения"
+        self._status_values: dict[str, Any] = {}
         for check, _service in SERVICE_BY_CHECK:
             getattr(ui, check).setChecked(True)
         setup_table(ui.tableQueue, stretch=1)
         ui.btn_sync.clicked.connect(self.start_sync)
+        bind_shortcut(self, "sync", self.start_sync)
         self.show_status()
         self.reload()
 
     def apply_network(self, online: bool) -> None:
         super().apply_network(online)
-        if hasattr(self, "_status"):
-            self._status = "Готово к синхронизации" if online else "Нет соединения"
+        if hasattr(self, "_status_template"):
+            self._status_template = "Готово к синхронизации" if online else "Нет соединения"
+            self._status_values = {}
             self.show_status()
 
     def show_status(self) -> None:
-        last = api.get_setting("last_sync", "—")
-        self.ui.lbl_status.setText(f"Статус: {self._status}\nПоследняя синхронизация: {last}")
+        last = api.get_setting("last_sync_success", "—")
+        if last != "—":
+            try:
+                last = fmt_datetime(datetime.strptime(last, api.DISPLAY_FORMAT))
+            except (TypeError, ValueError):
+                pass
+        status = tr(self._status_template).format(**self._status_values)
+        self.ui.lbl_status.setText(
+            tr("Статус: {status}\nПоследняя успешная синхронизация: {last}").format(
+                status=status, last=last
+            )
+        )
 
     def reload(self) -> None:
         self.load(api.queue_list, self.show_queue)
 
     def show_queue(self, items: list[dict]) -> None:
         if not items:
-            self.ui.lblEmptyTitle.setText("Очередь пуста")
-            self.ui.lblEmptySub.setText("Нет запросов, ожидающих выполнения")
+            self.ui.lblEmptyTitle.setText(tr("Очередь пуста"))
+            self.ui.lblEmptySub.setText(tr("Нет запросов, ожидающих выполнения"))
             fill_table(self.ui.tableQueue, [])
             self.set_state(STATE_EMPTY)
             return
         rows = []
         for item in items:
-            status = item["status"]
+            status = tr(item["status"])
             if item["last_error"]:
                 status += f" ({item['last_error']})"
             rows.append([
@@ -1866,7 +2506,8 @@ class SyncWindow(ListWindow):
             warn(self, "Выберите типы данных для синхронизации")
             return
         self.ui.btn_sync.setEnabled(False)
-        self._status = "Выполняется синхронизация…"
+        self._status_template = "Выполняется синхронизация…"
+        self._status_values = {}
         self.show_status()
         run_async(self.run_sync, self.sync_done, selected)
 
@@ -1879,14 +2520,18 @@ class SyncWindow(ListWindow):
     def sync_done(self, results: Optional[list], error: Optional[Exception]) -> None:
         self.ui.btn_sync.setEnabled(True)
         if error is not None:
-            self._status = error_text(error)
+            self._status_template = error_text(error)
+            self._status_values = {}
         elif results is None:
-            self._status = "Нет соединения — запросы остаются в очереди"
+            self._status_template = "Нет соединения — запросы остаются в очереди"
+            self._status_values = {}
         elif not results:
-            self._status = "Нет запросов для выбранных типов данных"
+            self._status_template = "Нет запросов для выбранных типов данных"
+            self._status_values = {}
         else:
             done = sum(1 for r in results if r["status"] == api.STATUS_DONE)
-            self._status = f"Выполнено {done} из {len(results)}"
+            self._status_template = "Выполнено {done} из {total}"
+            self._status_values = {"done": done, "total": len(results)}
         self.show_status()
         self.reload()
 
@@ -1903,6 +2548,9 @@ class UsersWindow(ListWindow):
         setup_table(ui.userTable, sortable=True, stretch=1)
         ui.btn_change_role.clicked.connect(self.change_role)
         ui.btn_block.clicked.connect(self.toggle_block)
+        ui.btn_change_name.clicked.connect(self.change_name)
+        ui.btn_reset_password.clicked.connect(self.reset_password)
+        ui.btn_reset_totp.clicked.connect(self.reset_totp)
         ui.userTable.itemSelectionChanged.connect(self.on_select)
         self._search = SearchDelay(self, ui.searchInput)
         self.on_select()
@@ -1918,8 +2566,8 @@ class UsersWindow(ListWindow):
             users = [u for u in users if query in u["login"].casefold() or query in u["name"].casefold()]
         self._users = {u["id"]: u for u in users}
         if not users:
-            ui.lblEmptyTitle.setText("Ничего не найдено")
-            ui.lblEmptySub.setText("Измените запрос")
+            ui.lblEmptyTitle.setText(tr("Ничего не найдено"))
+            ui.lblEmptySub.setText(tr("Измените запрос"))
             fill_table(ui.userTable, [])
             self.on_select()
             self.set_state(STATE_EMPTY)
@@ -1928,8 +2576,8 @@ class UsersWindow(ListWindow):
             [
                 table_item(u["login"], row_id=u["id"]),
                 table_item(u["name"]),
-                table_item(u["role"]),
-                table_item("Заблокирован" if u["is_blocked"] else "Активен"),
+                    table_item(tr(u["role"])),
+                    table_item(tr("Заблокирован" if u["is_blocked"] else "Активен")),
                 table_item(
                     fmt_datetime(u["last_login"]),
                     u["last_login"].timestamp() if u["last_login"] else 0,
@@ -1949,15 +2597,21 @@ class UsersWindow(ListWindow):
         user = self.current_user()
         if user:
             ui.lbl_selected_title.setText(user["login"])
-            status = "заблокирован" if user["is_blocked"] else "активен"
-            ui.lbl_selected_desc.setText(f"Роль: {user['role']} · Статус: {status}")
-            ui.btn_block.setText("Разблокировать" if user["is_blocked"] else "Заблокировать")
+            status = tr("Заблокирован" if user["is_blocked"] else "Активен")
+            two_factor = tr("Включена" if user["totp_enabled"] else "Не подключена")
+            ui.lbl_selected_desc.setText(
+                f"{tr('Роль')}: {tr(user['role'])} · {tr('Статус')}: {status} · 2FA: {two_factor}"
+            )
+            ui.btn_block.setText(tr("Разблокировать" if user["is_blocked"] else "Заблокировать"))
         else:
-            ui.lbl_selected_title.setText("Выбранный пользователь")
-            ui.lbl_selected_desc.setText("Выберите пользователя в списке")
-            ui.btn_block.setText("Заблокировать")
+            ui.lbl_selected_title.setText(tr("Выбранный пользователь"))
+            ui.lbl_selected_desc.setText(tr("Выберите пользователя в списке"))
+            ui.btn_block.setText(tr("Заблокировать"))
         ui.btn_change_role.setEnabled(user is not None)
         ui.btn_block.setEnabled(user is not None)
+        ui.btn_change_name.setEnabled(user is not None)
+        ui.btn_reset_password.setEnabled(user is not None)
+        ui.btn_reset_totp.setEnabled(user is not None and bool(user.get("totp_enabled")))
 
     @guarded
     def change_role(self) -> None:
@@ -1988,6 +2642,60 @@ class UsersWindow(ListWindow):
             info(self, "Пользователь заблокирован" if block else "Пользователь разблокирован")
             self.reload()
 
+    @guarded
+    def reset_password(self) -> None:
+        user = self.current_user()
+        if not user:
+            return
+        password, accepted = QInputDialog.getText(
+            self, tr("Сброс пароля"),
+            tr("Новый пароль для {login}:").format(login=user["login"]),
+            QLineEdit.EchoMode.Password,
+        )
+        if not accepted:
+            return
+        confirmation, accepted = QInputDialog.getText(
+            self, tr("Подтверждение пароля"), tr("Повторите новый пароль:"),
+            QLineEdit.EchoMode.Password,
+        )
+        if not accepted:
+            return
+        if password != confirmation:
+            warn(self, "Пароли не совпадают")
+            return
+        services.reset_user_password(get_session(), user, password)
+        info(self, "Пароль пользователя изменён")
+
+    @guarded
+    def reset_totp(self) -> None:
+        user = self.current_user()
+        if not user or not user.get("totp_enabled"):
+            return
+        question = tr(
+            "Сбросить двухфакторную защиту для пользователя {login}? "
+            "При следующем входе ему потребуется настроить её заново."
+        ).format(login=user["login"])
+        if confirm(self, question, "Сброс 2FA"):
+            services.reset_user_totp(get_session(), user)
+            info(self, "Двухфакторная защита сброшена")
+            self.reload()
+
+    @guarded
+    def change_name(self) -> None:
+        user = self.current_user()
+        if not user:
+            return
+        name, accepted = QInputDialog.getText(
+            self, tr("Изменить имя"),
+            tr("Новое имя для {login}:").format(login=user["login"]),
+            QLineEdit.EchoMode.Normal, user["name"],
+        )
+        if not accepted:
+            return
+        services.change_user_name(get_session(), user, name)
+        info(self, "Имя пользователя изменено")
+        self.reload()
+
 
 class AuditWindow(ListWindow):
     TAB_INDEX = 5
@@ -2003,7 +2711,7 @@ class AuditWindow(ListWindow):
         today = QDate.currentDate()
         for edit, value in ((ui.dateFrom, today.addDays(-180)), (ui.dateTo, today)):
             edit.setCalendarPopup(True)
-            edit.setDisplayFormat("dd.MM.yyyy")
+            edit.setDisplayFormat("MM/dd/yyyy" if current_language() == "en" else "dd.MM.yyyy")
             edit.setDate(value)
         ui.btn_apply.clicked.connect(self.reload)
         ui.btn_export.clicked.connect(self.export_rows)
@@ -2044,8 +2752,8 @@ class AuditWindow(ListWindow):
         rows = data["rows"]
         self._rows = rows
         if not rows:
-            ui.lblEmptyTitle.setText("Записей не найдено")
-            ui.lblEmptySub.setText("Измените период или фильтры")
+            ui.lblEmptyTitle.setText(tr("Записей не найдено"))
+            ui.lblEmptySub.setText(tr("Измените период или фильтры"))
             fill_table(ui.auditTable, [])
             self.set_state(STATE_EMPTY)
             return
@@ -2091,21 +2799,42 @@ class SettingsWindow(BaseWindow):
         ui.input_ttl.setSuffix(" с")
         ui.input_timeout.setRange(1, 60)
         ui.input_timeout.setSuffix(" с")
+        self.retry_input = ui.input_retries
+        self.retry_input.setRange(0, api.MAX_RETRY_COUNT)
         ui.input_api_key.setText(api.get_openweather_key())
         ui.input_osm.setText(api.get_overpass_url())
         ui.input_ttl.setValue(api.get_cache_ttl())
         ui.input_timeout.setValue(api.get_timeout())
+        self.retry_input.setValue(api.get_retry_count())
         ui.btn_save_cache.clicked.connect(self.save_cache)
         ui.btn_clear_cache.clicked.connect(self.clear_cache)
         ui.btn_save_api.clicked.connect(self.save_api)
         ui.btn_check_conn.clicked.connect(self.check_connection)
+        self.log_button = ui.btn_app_log
+        self.log_button.clicked.connect(self.open_log)
+        self.shortcuts_button = ui.btn_app_shortcuts
+        self.shortcuts_button.clicked.connect(self.open_shortcuts)
+        self.stats_button = ui.btn_app_stats
+        self.stats_button.clicked.connect(self.open_stats)
+        bind_shortcut(self, "cache", self.clear_cache)
         self.show_stats()
+
+    def open_log(self) -> None:
+        LogViewerDialog(self).exec()
+
+    def open_shortcuts(self) -> None:
+        ShortcutSettingsDialog(self).exec()
+
+    def open_stats(self) -> None:
+        AdminStatsDialog(self).exec()
 
     def show_stats(self) -> None:
         stats = api.cache_stats()
         self.ui.statsValue.setText(
-            f"Записей: {stats['total']} (актуальных: {stats['valid']}) · Фото: {stats['photos']} · "
-            f"Размер: {stats['size_bytes'] / 1024:.1f} КБ"
+            tr("Записей: {total} (актуальных: {valid}) · Фото: {photos} · Размер: {size} КБ").format(
+                total=stats["total"], valid=stats["valid"], photos=stats["photos"],
+                size=f"{stats['size_bytes'] / 1024:.1f}",
+            )
         )
 
     @guarded
@@ -2116,10 +2845,18 @@ class SettingsWindow(BaseWindow):
 
     @guarded
     def clear_cache(self) -> None:
-        if not confirm(self, "Удалить все записи локального кеша API?", "Очистка кеша"):
+        options = ["Весь кеш", *api.SERVICES]
+        selected = choose(self, "Очистка кеша", "Что очистить?", options)
+        if selected is None:
             return
-        removed = api.cache_clear()
-        services.log_settings_change(get_session(), f"Очистка кеша: {removed} записей")
+        service = None if selected == "Весь кеш" else selected
+        scope = tr("полностью") if service is None else tr("сервиса {service}").format(service=service)
+        if not confirm(self, tr("Удалить кеш {scope}?").format(scope=scope), "Очистка кеша"):
+            return
+        removed = api.cache_clear(service)
+        services.log_settings_change(
+            get_session(), f"Очистка кеша ({scope}): {removed} записей"
+        )
         self.show_stats()
 
     @guarded
@@ -2134,6 +2871,7 @@ class SettingsWindow(BaseWindow):
         api.set_openweather_key(ui.input_api_key.text().strip())
         api.set_overpass_url(url)
         api.set_timeout(ui.input_timeout.value())
+        api.set_retry_count(self.retry_input.value())
         services.log_settings_change(get_session(), "Параметры API")
         info(self, "Параметры API сохранены")
 
@@ -2141,22 +2879,26 @@ class SettingsWindow(BaseWindow):
     def check_connection(self) -> None:
         ui = self.ui
         ui.btn_check_conn.setEnabled(False)
-        ui.btn_check_conn.setText("Проверка…")
-        key, url, timeout = ui.input_api_key.text().strip(), ui.input_osm.text().strip(), ui.input_timeout.value()
-        run_async(self.run_checks, self.checks_done, key, url, timeout)
+        ui.btn_check_conn.setText(tr("Проверка…"))
+        key = ui.input_api_key.text().strip()
+        url = ui.input_osm.text().strip()
+        timeout = ui.input_timeout.value()
+        retries = self.retry_input.value()
+        run_async(self.run_checks, self.checks_done, key, url, timeout, retries)
 
     @staticmethod
-    def run_checks(key: str, url: str, timeout: int) -> list:
+    def run_checks(key: str, url: str, timeout: int, retries: int = 0) -> list:
         return [
             (name, *api.test_connection(
-                name, openweather_key=key, overpass_url=url, timeout=timeout
+                name, openweather_key=key, overpass_url=url, timeout=timeout,
+                retries=retries,
             ))
             for name in api.SERVICES
         ]
 
     def checks_done(self, results: Optional[list], error: Optional[Exception]) -> None:
         self.ui.btn_check_conn.setEnabled(True)
-        self.ui.btn_check_conn.setText("Проверить соединение")
+        self.ui.btn_check_conn.setText(tr("Проверить соединение"))
         if error is not None:
             fail(self, error_text(error))
             return
@@ -2189,10 +2931,15 @@ class AutoSync(QObject):
         if not results:
             return
         completed = sum(1 for item in results if item["status"] == api.STATUS_DONE)
+        grouped: dict[tuple[str, str, str], int] = {}
+        for item in results:
+            key = (item["service"], item["status"], item["message"])
+            grouped[key] = grouped.get(key, 0) + 1
         details = [
-            f"{item['service']}: {item['status']}"
-            + (f" — {item['message']}" if item["message"] else "")
-            for item in results
+            f"{service}: {status}"
+            + (f" ×{count}" if count > 1 else "")
+            + (f" — {message}" if message else "")
+            for (service, status, message), count in grouped.items()
         ]
         info(
             None,
@@ -2237,10 +2984,288 @@ BaseWindow.logout_handler = logout
 def setup_logging() -> None:
     log_path = BASE_DIR / "data" / "app.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(
-        filename=str(log_path), level=logging.INFO, encoding="utf-8",
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    root_logger = logging.getLogger()
+    root_logger.setLevel(logging.INFO)
+    if not any(
+        getattr(handler, "baseFilename", None) == str(log_path.resolve())
+        for handler in root_logger.handlers
+    ):
+        handler = RotatingFileHandler(
+            log_path, maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8"
+        )
+        handler.addFilter(SensitiveDataFilter())
+        handler.setFormatter(JsonLogFormatter())
+        root_logger.addHandler(handler)
+
+
+class SensitiveDataFilter(logging.Filter):
+    _secret = re.compile(
+        r"(?i)\b(password|passwd|token|api[_-]?key|secret|appid|authorization|"
+        r"e-?mail|phone|user[_-]?(?:name|email|login))"
+        r"(\s*[=:]\s*)([^\s,;&]+)"
     )
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        record.msg = self._secret.sub(r"\1\2[REDACTED]", message)
+        record.args = ()
+        return True
+
+
+class JsonLogFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        payload = {
+            "timestamp": datetime.fromtimestamp(record.created).astimezone().isoformat(
+                timespec="milliseconds"
+            ),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        if record.exc_info:
+            exception = self.formatException(record.exc_info)
+            payload["exception"] = SensitiveDataFilter._secret.sub(
+                r"\1\2[REDACTED]", exception
+            )
+        return json.dumps(payload, ensure_ascii=False)
+
+
+def filter_log_lines(lines: list[str], query: str) -> list[str]:
+    needle = query.strip().casefold()
+    return [line for line in lines if needle in line.casefold()] if needle else list(lines)
+
+
+SHORTCUT_DEFAULTS = {
+    "save": "Ctrl+S",
+    "find": "Ctrl+F",
+    "import": "Ctrl+Shift+I",
+    "export": "Ctrl+Shift+E",
+    "sync": "Ctrl+Shift+S",
+    "cache": "Ctrl+Shift+C",
+}
+
+
+def shortcut_preferences(settings: Optional[QSettings] = None) -> dict[str, str]:
+    settings = settings or QSettings()
+    return {
+        name: str(settings.value(f"shortcuts/{name}", default))
+        for name, default in SHORTCUT_DEFAULTS.items()
+    }
+
+
+def save_shortcut_preferences(
+    shortcuts: dict[str, str], settings: Optional[QSettings] = None
+) -> None:
+    if set(shortcuts) != set(SHORTCUT_DEFAULTS):
+        raise ValueError("Набор сочетаний клавиш неполон")
+    normalized = {
+        name: QKeySequence(shortcut).toString(QKeySequence.SequenceFormat.PortableText)
+        for name, shortcut in shortcuts.items()
+    }
+    if any(not shortcut for shortcut in normalized.values()):
+        raise ValueError("Для каждого действия задайте сочетание клавиш")
+    if len(set(shortcut.casefold() for shortcut in normalized.values())) != len(normalized):
+        raise ValueError("Одно сочетание нельзя назначить нескольким действиям")
+    settings = settings or QSettings()
+    for name, shortcut in normalized.items():
+        settings.setValue(f"shortcuts/{name}", shortcut)
+
+
+def bind_shortcut(window: QWidget, action: str, callback) -> None:
+    sequence = shortcut_preferences().get(action, "")
+    if not sequence:
+        return
+    shortcut = QShortcut(QKeySequence(sequence), window)
+    shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+    shortcut.activated.connect(callback)
+
+
+class ShortcutSettingsDialog(QDialog):
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.ui = Ui_ShortcutSettingsDialog()
+        self.ui.setupUi(self)
+        preferences = shortcut_preferences()
+        self._edits = {
+            "save": self.ui.shortcutSave,
+            "find": self.ui.shortcutFind,
+            "import": self.ui.shortcutImport,
+            "export": self.ui.shortcutExport,
+            "sync": self.ui.shortcutSync,
+            "cache": self.ui.shortcutCache,
+        }
+        for name, edit in self._edits.items():
+            edit.setKeySequence(QKeySequence(preferences[name]))
+        self.ui.btn_save.clicked.connect(self.save)
+        self.ui.btn_cancel.clicked.connect(self.reject)
+
+    def save(self) -> None:
+        values = {
+            name: edit.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
+            for name, edit in self._edits.items()
+        }
+        try:
+            save_shortcut_preferences(values)
+        except ValueError as exc:
+            warn(self, str(exc), "Неверные сочетания клавиш")
+            return
+        info(self, "Настройки сохранены. Для применения закройте и заново откройте нужный раздел.")
+        self.accept()
+
+
+class LogViewerDialog(QDialog):
+    MAX_READ_BYTES = 5 * 1024 * 1024
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.ui = Ui_LogViewerDialog()
+        self.ui.setupUi(self)
+        self._lines: list[str] = []
+        self.search_input = self.ui.searchInput
+        self.refresh_button = self.ui.btn_refresh
+        self.export_button = self.ui.btn_export
+        self.log_view = self.ui.logView
+        self.search_input.textChanged.connect(self.apply_filter)
+        self.refresh_button.clicked.connect(self.load_log)
+        self.export_button.clicked.connect(self.export_log)
+        self.ui.btn_close.clicked.connect(self.accept)
+        self.load_log()
+
+    def load_log(self) -> None:
+        path = BASE_DIR / "data" / "app.log"
+        try:
+            if not path.exists():
+                self._lines = []
+            else:
+                with path.open("rb") as handle:
+                    handle.seek(0, 2)
+                    size = handle.tell()
+                    handle.seek(max(0, size - self.MAX_READ_BYTES))
+                    data = handle.read().decode("utf-8", errors="replace")
+                self._lines = data.splitlines()
+                if size > self.MAX_READ_BYTES and self._lines:
+                    self._lines = self._lines[1:]
+        except OSError as exc:
+            fail(self, f"Не удалось прочитать журнал приложения: {exc}")
+            return
+        self.apply_filter()
+
+    def apply_filter(self, *_args: Any) -> None:
+        lines = filter_log_lines(self._lines, self.search_input.text())
+        self.log_view.setPlainText("\n".join(lines))
+        self.export_button.setEnabled(bool(lines))
+
+    def export_log(self) -> None:
+        lines = filter_log_lines(self._lines, self.search_input.text())
+        if not lines:
+            warn(self, "Нет строк для экспорта", "Экспорт журнала")
+            return
+
+        def writer(path: str) -> None:
+            try:
+                Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+            except OSError as exc:
+                raise services.FileAccessError(f"Не удалось сохранить журнал: {exc}") from exc
+
+        path = save_file(self, "Сохранить журнал приложения", "app.log", "Журнал (*.log);;Текст (*.txt)", writer)
+        if path:
+            info(self, f"Строк сохранено: {len(lines)}")
+
+
+class AdminStatsDialog(QDialog):
+    REFRESH_MS = 3000
+    LABELS = {
+        "routes": "Маршруты",
+        "tours": "Туры",
+        "users": "Пользователи",
+        "imports": "Импорты",
+        "errors": "Ошибки API с запуска",
+    }
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        services.require_admin(get_session())
+        self.ui = Ui_AdminStatsDialog()
+        self.ui.setupUi(self)
+        self._busy = False
+        self._values: dict[str, int] = {}
+        self._bar_set = QBarSet(tr("Количество"))
+        self._series = QBarSeries()
+        self._series.setLabelsVisible(True)
+        self._series.setLabelsPosition(QAbstractBarSeries.LabelsPosition.LabelsOutsideEnd)
+        self._series.append(self._bar_set)
+        self._chart = QChart()
+        self._chart.addSeries(self._series)
+        self._chart.setTitle(tr("Количество записей и ошибок API"))
+        self._chart.legend().hide()
+        self._axis_x = QBarCategoryAxis()
+        self._axis_x.append([tr(label) for label in self.LABELS.values()])
+        self._axis_x.setLabelsAngle(-30)
+        self._axis_y = QValueAxis()
+        self._axis_y.setLabelFormat("%d")
+        self._chart.addAxis(self._axis_x, Qt.AlignmentFlag.AlignBottom)
+        self._chart.addAxis(self._axis_y, Qt.AlignmentFlag.AlignLeft)
+        self._series.attachAxis(self._axis_x)
+        self._series.attachAxis(self._axis_y)
+        self.ui.chartView.setChart(self._chart)
+        self.ui.chartView.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self._theme_watcher = theme_watcher()
+        self._theme_watcher.changed.connect(self.apply_chart_theme)
+        self.apply_chart_theme()
+        self.refresh_button = self.ui.btn_refresh
+        self.refresh_button.clicked.connect(lambda: self.refresh_stats(manual=True))
+        self._timer = QTimer(self)
+        self._timer.setInterval(self.REFRESH_MS)
+        self._timer.timeout.connect(self.refresh_stats)
+        self._timer.start()
+        self.refresh_stats()
+
+    def apply_chart_theme(self, theme: Optional[str] = None) -> None:
+        theme = theme or current_theme()
+        chart_theme = (
+            QChart.ChartTheme.ChartThemeDark
+            if theme == "dark"
+            else QChart.ChartTheme.ChartThemeLight
+        )
+        self._chart.setTheme(chart_theme)
+
+    @staticmethod
+    def fetch_stats() -> dict[str, int]:
+        values = AdminStatsRepo.summary()
+        values.update(api.request_stats())
+        return values
+
+    def refresh_stats(self, manual: bool = False) -> None:
+        if self._busy:
+            return
+        self._busy = True
+        self.refresh_button.setEnabled(False)
+        run_async(self.fetch_stats, lambda values, error: self.stats_loaded(values, error, manual))
+
+    def stats_loaded(
+        self,
+        values: Optional[dict[str, int]],
+        error: Optional[Exception],
+        manual: bool = False,
+    ) -> None:
+        self._busy = False
+        self.refresh_button.setEnabled(True)
+        if error is not None:
+            self.ui.updatedAt.setText(tr("Ошибка обновления статистики"))
+            if manual:
+                fail(self, error_text(error))
+            return
+        if values is None:
+            return
+        self._values = {key: int(values.get(key, 0)) for key in self.LABELS}
+        self._series.clear()
+        self._bar_set = QBarSet(tr("Количество"))
+        self._bar_set.append([self._values[key] for key in self.LABELS])
+        self._series.append(self._bar_set)
+        self._axis_y.setRange(0, max(1, *self._values.values()))
+        self._axis_y.applyNiceNumbers()
+        timestamp = datetime.now().astimezone().strftime("%d.%m.%Y %H:%M:%S")
+        self.ui.updatedAt.setText(tr("Обновлено: {timestamp}").format(timestamp=timestamp))
 
 
 def qt_message_handler(mode: QtMsgType, _context: Any, message: str) -> None:
@@ -2257,8 +3282,8 @@ def excepthook(exc_type, exc, tb) -> None:
     log.error("Необработанное исключение", exc_info=(exc_type, exc, tb))
     if QApplication.instance() is not None:
         QMessageBox.critical(
-            None, "Непредвиденная ошибка",
-            "Произошла непредвиденная ошибка. Подробности записаны в файл data/app.log.",
+            None, tr("Непредвиденная ошибка"),
+            tr("Непредвиденная ошибка. Подробности записаны в файл data/app.log."),
         )
 
 
@@ -2267,13 +3292,14 @@ def main() -> int:
     qInstallMessageHandler(qt_message_handler)
     app = QApplication(sys.argv)
     app.setApplicationName("Легенды Пармы")
-    QLocale.setDefault(QLocale(QLocale.Language.Russian, QLocale.Country.Russia))
-    translator = QTranslator(app)
-    if translator.load("qtbase_ru", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
-        app.installTranslator(translator)
+    app.setOrganizationName("LegendsParma")
+    initialize_language(app)
     sys.excepthook = excepthook
 
     init_sqlite()
+    purged_cache_entries = api.cache_cleanup()
+    if purged_cache_entries:
+        log.info("Удалены устаревшие записи кеша API: %d", purged_cache_entries)
     while True:
         ok, message = check_mysql_connection()
         if ok:

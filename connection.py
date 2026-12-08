@@ -50,7 +50,7 @@ MYSQL_MESSAGES = {
     1044: "Нет прав доступа к базе данных",
     1045: "Неверный логин или пароль пользователя MySQL (проверьте файл .env)",
     1049: "База данных не найдена",
-    1054: "Структура базы данных не соответствует приложению",
+    1054: "Структура базы данных не соответствует приложению; проверьте и примените database/add_totp_columns.sql",
     1062: "Такая запись уже существует",
     1146: "В базе данных нет нужной таблицы",
     1205: "Превышено время ожидания блокировки в базе данных",
@@ -380,12 +380,24 @@ class CacheRepo:
         return {"total": total, "valid": valid, "size_bytes": size, "by_service": by_service}
 
     @staticmethod
-    def clear() -> int:
+    def clear(service: Optional[str] = None) -> int:
         with sqlite_cursor() as cur:
-            cur.execute("SELECT COUNT(*) AS cnt FROM api_cache")
+            if service is None:
+                cur.execute("SELECT COUNT(*) AS cnt FROM api_cache")
+            else:
+                cur.execute("SELECT COUNT(*) AS cnt FROM api_cache WHERE service = ?", (service,))
             count = cur.fetchone()["cnt"]
-            cur.execute("DELETE FROM api_cache")
+            if service is None:
+                cur.execute("DELETE FROM api_cache")
+            else:
+                cur.execute("DELETE FROM api_cache WHERE service = ?", (service,))
         return count
+
+    @staticmethod
+    def purge_expired(cutoff: str) -> int:
+        with sqlite_cursor() as cur:
+            cur.execute("DELETE FROM api_cache WHERE expires_at < ?", (cutoff,))
+            return cur.rowcount
 
 
 class QueueRepo:
@@ -447,7 +459,8 @@ class UserRepo:
     def find_by_login(login: str) -> Optional[dict]:
         with mysql_cursor() as cur:
             cur.execute(
-                "SELECT id, login, name, password_hash, role, is_blocked "
+                "SELECT id, login, name, password_hash, role, is_blocked, "
+                "totp_secret, totp_enabled, totp_last_step "
                 "FROM user_account WHERE login = %s",
                 (login,),
             )
@@ -473,7 +486,7 @@ class UserRepo:
     def list_all() -> list[dict]:
         with mysql_cursor() as cur:
             cur.execute(
-                "SELECT u.id, u.login, u.name, u.role, u.is_blocked, "
+                "SELECT u.id, u.login, u.name, u.role, u.is_blocked, u.totp_enabled, "
                 "(SELECT MAX(a.created_at) FROM audit_log a "
                 " WHERE a.user_account_id = u.id AND a.action = 'Вход' AND a.result = 'Успех') "
                 "AS last_login "
@@ -487,11 +500,66 @@ class UserRepo:
             cur.execute("UPDATE user_account SET role = %s WHERE id = %s", (role, user_id))
 
     @staticmethod
+    def set_name(user_id: int, name: str) -> None:
+        with mysql_cursor() as cur:
+            cur.execute("UPDATE user_account SET name = %s WHERE id = %s", (name, user_id))
+
+    @staticmethod
     def set_blocked(user_id: int, blocked: bool) -> None:
         with mysql_cursor() as cur:
             cur.execute(
                 "UPDATE user_account SET is_blocked = %s WHERE id = %s",
                 (1 if blocked else 0, user_id),
+            )
+
+    @staticmethod
+    def set_password_hash(user_id: int, password_hash: str) -> None:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "UPDATE user_account SET password_hash = %s WHERE id = %s",
+                (password_hash, user_id),
+            )
+
+    @staticmethod
+    def get_totp(user_id: int) -> Optional[dict]:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT id, login, name, role, is_blocked, "
+                "totp_secret, totp_enabled, totp_last_step "
+                "FROM user_account WHERE id = %s",
+                (user_id,),
+            )
+            return cur.fetchone()
+
+    @staticmethod
+    def enable_totp(user_id: int, encrypted_secret: str, step: int) -> None:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "UPDATE user_account SET totp_secret = %s, totp_enabled = 1, "
+                "totp_last_step = %s WHERE id = %s AND totp_enabled = 0",
+                (encrypted_secret, step, user_id),
+            )
+            if cur.rowcount != 1:
+                raise DatabaseError("Настройка 2FA уже изменена. Повторите вход.")
+
+    @staticmethod
+    def consume_totp_step(user_id: int, step: int) -> bool:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "UPDATE user_account SET totp_last_step = %s "
+                "WHERE id = %s AND totp_enabled = 1 "
+                "AND (totp_last_step IS NULL OR totp_last_step < %s)",
+                (step, user_id, step),
+            )
+            return cur.rowcount == 1
+
+    @staticmethod
+    def reset_totp(user_id: int) -> None:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "UPDATE user_account SET totp_secret = NULL, totp_enabled = 0, "
+                "totp_last_step = NULL WHERE id = %s",
+                (user_id,),
             )
 
 
@@ -561,6 +629,7 @@ class AuditRepo:
             cur.execute(sql, params)
             return list(cur.fetchall())
 
+
     @staticmethod
     def actions() -> list[str]:
         with mysql_cursor() as cur:
@@ -574,6 +643,20 @@ class AuditRepo:
             return [r["login"] for r in cur.fetchall()]
 
 
+class AdminStatsRepo:
+    @staticmethod
+    def summary() -> dict[str, int]:
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT "
+                "(SELECT COUNT(*) FROM route WHERE is_deleted = 0) AS routes, "
+                "(SELECT COUNT(*) FROM tour) AS tours, "
+                "(SELECT COUNT(*) FROM user_account) AS users, "
+                "(SELECT COUNT(*) FROM audit_log WHERE action = 'Импорт данных') AS imports"
+            )
+            return dict(cur.fetchone())
+
+
 _ROUTE_SELECT = (
     "SELECT r.id, r.name, r.description, r.route_type, r.distance_km, r.duration_h, "
     "r.region, r.is_deleted, r.deleted_at, r.user_account_id, "
@@ -581,6 +664,28 @@ _ROUTE_SELECT = (
     "AS avg_rating "
     "FROM route r"
 )
+
+
+def _route_listing_query(
+    search: str = "",
+    route_type: str = "",
+    region: str = "",
+    show_deleted: bool = False,
+) -> tuple[str, list[Any]]:
+    sql = _ROUTE_SELECT + " WHERE 1 = 1"
+    params: list[Any] = []
+    if not show_deleted:
+        sql += " AND r.is_deleted = 0"
+    if search:
+        sql += " AND r.name LIKE %s"
+        params.append(_like(search))
+    if route_type:
+        sql += " AND r.route_type = %s"
+        params.append(route_type)
+    if region:
+        sql += " AND r.region = %s"
+        params.append(region)
+    return sql + " ORDER BY r.name", params
 
 
 class RouteRepo:
@@ -591,23 +696,35 @@ class RouteRepo:
         region: str = "",
         show_deleted: bool = False,
     ) -> list[dict]:
-        sql = _ROUTE_SELECT + " WHERE 1 = 1"
-        params: list[Any] = []
-        if not show_deleted:
-            sql += " AND r.is_deleted = 0"
-        if search:
-            sql += " AND r.name LIKE %s"
-            params.append(_like(search))
-        if route_type:
-            sql += " AND r.route_type = %s"
-            params.append(route_type)
-        if region:
-            sql += " AND r.region = %s"
-            params.append(region)
-        sql += " ORDER BY r.name"
+        sql, params = _route_listing_query(search, route_type, region, show_deleted)
         with mysql_cursor() as cur:
             cur.execute(sql, params)
             return list(cur.fetchall())
+
+    @staticmethod
+    def catalog(
+        search: str = "",
+        route_type: str = "",
+        region: str = "",
+        show_deleted: bool = False,
+    ) -> dict:
+        route_sql, route_params = _route_listing_query(
+            search, route_type, region, show_deleted
+        )
+        count_sql = "SELECT COUNT(*) AS cnt FROM route"
+        if not show_deleted:
+            count_sql += " WHERE is_deleted = 0"
+        with mysql_cursor() as cur:
+            cur.execute(route_sql, route_params)
+            routes = list(cur.fetchall())
+            cur.execute(count_sql)
+            total = cur.fetchone()["cnt"]
+            cur.execute(
+                "SELECT DISTINCT region FROM route "
+                "WHERE is_deleted = 0 ORDER BY region"
+            )
+            regions = [row["region"] for row in cur.fetchall()]
+        return {"routes": routes, "regions": regions, "total": total}
 
     @staticmethod
     def count(show_deleted: bool = False) -> int:

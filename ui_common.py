@@ -9,23 +9,29 @@ import threading
 from datetime import date, datetime
 from typing import Any, Callable, Optional
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QSettings, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
+    QComboBox,
     QFileDialog,
     QHeaderView,
     QInputDialog,
+    QLabel,
     QMainWindow,
     QMessageBox,
     QTableWidget,
     QTableWidgetItem,
+    QSystemTrayIcon,
+    QStyle,
     QWidget,
 )
 
 import api
 from config import REFRESH_INTERVAL_MS
 from connection import DatabaseError, tables_fingerprint
+from localization import current_language, set_language, tr
 from services import (
     ROLE_GUEST,
     FileAccessError,
@@ -34,6 +40,7 @@ from services import (
     ValidationError,
     get_session,
 )
+from ui.toast_window_ui import Ui_ToastWindow
 
 log = logging.getLogger("legends_parma")
 
@@ -109,28 +116,61 @@ def network() -> Network:
 
 def error_text(error: Exception) -> str:
     if isinstance(error, (ServiceError, DatabaseError)):
-        return str(error)
+        return tr(str(error))
     log.error("Непредвиденная ошибка", exc_info=error)
-    return "Непредвиденная ошибка. Подробности записаны в журнал приложения"
+    return tr("Непредвиденная ошибка. Подробности записаны в журнал приложения")
 
 
 def info(parent: Optional[QWidget], text: str, title: str = "Готово") -> None:
-    QMessageBox.information(parent, title, text)
+    text, title = tr(text), tr(title)
+    if parent is None:
+        QMessageBox.information(parent, title, text)
+        return
+    log.info("Уведомление пользователю: %s", text)
+    toast = QWidget(parent)
+    ui = Ui_ToastWindow()
+    ui.setupUi(toast)
+    ui.toastLabel.setText(f"{title}: {text}")
+    toast.adjustSize()
+    toast.move(max(12, parent.width() - toast.width() - 18), 18)
+    toast.raise_()
+    toast.show()
+    active = getattr(parent, "_lp_toasts", [])
+    active.append(toast)
+    parent._lp_toasts = active[-3:]
+    QTimer.singleShot(5000, toast.deleteLater)
+    if not parent.isActiveWindow():
+        _show_desktop_notification(title, text)
+
+
+def _show_desktop_notification(title: str, text: str) -> None:
+    app = QApplication.instance()
+    if app is None or not QSystemTrayIcon.isSystemTrayAvailable():
+        return
+    tray = getattr(app, "_lp_tray_icon", None)
+    if tray is None:
+        icon = app.windowIcon()
+        if icon.isNull():
+            icon = app.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxInformation)
+        tray = QSystemTrayIcon(icon, app)
+        tray.show()
+        app._lp_tray_icon = tray
+    tray.showMessage(title, text, QSystemTrayIcon.MessageIcon.Information, 5000)
 
 
 def warn(parent: Optional[QWidget], text: str, title: str = "Проверьте данные") -> None:
-    QMessageBox.warning(parent, title, text)
+    QMessageBox.warning(parent, tr(title), tr(text))
 
 
 def fail(parent: Optional[QWidget], text: str, title: str = "Ошибка") -> None:
-    QMessageBox.critical(parent, title, text)
+    QMessageBox.critical(parent, tr(title), tr(text))
 
 
 def confirm(parent: Optional[QWidget], text: str, title: str = "Подтверждение",
             yes: str = "Да", no: str = "Нет") -> bool:
-    box = QMessageBox(QMessageBox.Icon.Question, title, text, parent=parent)
-    yes_button = box.addButton(yes, QMessageBox.ButtonRole.AcceptRole)
-    box.addButton(no, QMessageBox.ButtonRole.RejectRole)
+    box = QMessageBox(QMessageBox.Icon.Question, tr(title), tr(text), parent=parent)
+    yes_button = box.addButton(tr(yes), QMessageBox.ButtonRole.AcceptRole)
+    box.addButton(tr(no), QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(box.buttons()[-1])
     box.exec()
     return box.clickedButton() is yes_button
@@ -139,15 +179,50 @@ def confirm(parent: Optional[QWidget], text: str, title: str = "Подтверж
 def choose(parent: Optional[QWidget], title: str, label: str, items: list[str],
            current: int = 0) -> Optional[str]:
     dialog = QInputDialog(parent)
-    dialog.setWindowTitle(title)
-    dialog.setLabelText(label)
-    dialog.setComboBoxItems(items)
-    dialog.setTextValue(items[current] if items else "")
-    dialog.setOkButtonText("Применить")
-    dialog.setCancelButtonText("Отмена")
+    dialog.setWindowTitle(tr(title))
+    dialog.setLabelText(tr(label))
+    translated_items = [tr(item) for item in items]
+    dialog.setComboBoxItems(translated_items)
+    dialog.setTextValue(translated_items[current] if translated_items else "")
+    dialog.setOkButtonText(tr("Применить"))
+    dialog.setCancelButtonText(tr("Отмена"))
     if dialog.exec() == QInputDialog.DialogCode.Accepted:
-        return dialog.textValue()
+        value = dialog.textValue()
+        return items[translated_items.index(value)] if value in translated_items else value
     return None
+
+
+def _window_geometry_key(window: QWidget) -> str:
+    return f"windows/{window.__class__.__name__}/geometry"
+
+
+def save_window_geometry(window: QWidget, settings: Optional[QSettings] = None) -> None:
+    (settings or QSettings()).setValue(_window_geometry_key(window), window.saveGeometry())
+
+
+def restore_window_geometry(window: QWidget, settings: Optional[QSettings] = None) -> bool:
+    geometry = (settings or QSettings()).value(_window_geometry_key(window))
+    return bool(geometry) and window.restoreGeometry(geometry)
+
+
+def persist_table_preferences(table: QTableWidget, settings: Optional[QSettings] = None) -> None:
+    """Restores and persists a table's column order, widths, and active sort."""
+    settings = settings or QSettings()
+    header = table.horizontalHeader()
+    window = table.window()
+    table_name = table.objectName() or "table"
+    key = f"tables/{window.__class__.__name__}/{table_name}/header"
+    header.setSectionsMovable(True)
+    state = settings.value(key)
+    if state and not header.restoreState(state):
+        log.warning("Не удалось восстановить настройки столбцов таблицы %s", table_name)
+
+    def save_state(*_args: Any) -> None:
+        settings.setValue(key, header.saveState())
+
+    header.sectionResized.connect(save_state)
+    header.sectionMoved.connect(save_state)
+    header.sortIndicatorChanged.connect(save_state)
 
 
 THEME_POLL_MS = 2000
@@ -218,6 +293,9 @@ class ThemedWindow(QMainWindow):
         theme_watcher().changed.connect(self.on_theme_changed)
         self.on_theme_changed()
 
+    def setWindowTitle(self, title: str) -> None:
+        super().setWindowTitle(tr(title))
+
     def on_theme_changed(self) -> None:
         """Выставляет тему и перерисовывает все виджеты: у виджетов со своими стилями правила считаются сразу."""
         self.setProperty("theme", current_theme())
@@ -225,12 +303,19 @@ class ThemedWindow(QMainWindow):
             widget.style().unpolish(widget)
             widget.style().polish(widget)
 
+    def restore_saved_geometry(self) -> bool:
+        return restore_window_geometry(self)
+
+    def closeEvent(self, event) -> None:
+        save_window_geometry(self)
+        super().closeEvent(event)
+
 
 def save_file(parent: QWidget, title: str, default_name: str, file_filter: str,
               writer: Callable[[str], None]) -> Optional[str]:
     """Диалог сохранения файла; при ошибке записи предлагает выбрать другое место."""
     while True:
-        path, _ = QFileDialog.getSaveFileName(parent, title, default_name, file_filter)
+        path, _ = QFileDialog.getSaveFileName(parent, tr(title), default_name, tr(file_filter))
         if not path:
             return None
         try:
@@ -251,13 +336,13 @@ def set_flag(widget: QWidget, name: str, value: bool) -> None:
 
 def mark_invalid(widget: QWidget, invalid: bool, message: str = "") -> None:
     set_flag(widget, "error", invalid)
-    widget.setToolTip(message if invalid else "")
+    widget.setToolTip(tr(message) if invalid else "")
 
 
 def show_validation(parent: QWidget, errors: dict[str, str], fields: dict[str, QWidget]) -> None:
     for key, widget in fields.items():
         mark_invalid(widget, key in errors, errors.get(key, ""))
-    warn(parent, "\n".join(f"• {m}" for m in errors.values()))
+    warn(parent, "\n".join(f"• {tr(m)}" for m in errors.values()))
 
 
 def guarded(func: Callable) -> Callable:
@@ -269,7 +354,7 @@ def guarded(func: Callable) -> Callable:
         try:
             return func(self, *args[:count])
         except ValidationError as exc:
-            warn(self, "\n".join(f"• {m}" for m in exc.errors.values()))
+            warn(self, "\n".join(f"• {tr(m)}" for m in exc.errors.values()))
         except PermissionDenied as exc:
             warn(self, str(exc), "Недостаточно прав")
         except ServiceError as exc:
@@ -283,15 +368,21 @@ def guarded(func: Callable) -> Callable:
 def fmt_num(value: Any, digits: int = 1) -> str:
     if value is None:
         return "—"
-    return f"{float(value):.{digits}f}".replace(".", ",")
+    formatted = f"{float(value):.{digits}f}"
+    return formatted if current_language() == "en" else formatted.replace(".", ",")
 
 
 def fmt_date(value: Optional[date]) -> str:
-    return value.strftime("%d.%m.%Y") if value else "—"
+    if value is None:
+        return "—"
+    return value.strftime("%m/%d/%Y" if current_language() == "en" else "%d.%m.%Y")
 
 
 def fmt_datetime(value: Optional[datetime]) -> str:
-    return value.strftime("%d.%m.%Y %H:%M") if value else "—"
+    if value is None:
+        return "—"
+    date_format = "%m/%d/%Y %H:%M" if current_language() == "en" else "%d.%m.%Y %H:%M"
+    return value.strftime(date_format)
 
 
 def stars(rating: float) -> str:
@@ -337,6 +428,7 @@ def setup_table(table: QTableWidget, sortable: bool = False, stretch: int = 0) -
         header.setSectionResizeMode(column, mode)
     header.setMinimumSectionSize(70)
     table.setSortingEnabled(sortable)
+    persist_table_preferences(table)
 
 
 def selected_id(table: QTableWidget) -> Optional[int]:
@@ -380,7 +472,7 @@ def set_banner(ui: Any, kind: str, text: Optional[str]) -> None:
     visible = text is not None
     if label is not None:
         if visible:
-            label.setText(text)
+            label.setText(tr(text))
         label.setVisible(visible)
     if frame is not None:
         frame.setVisible(visible)
@@ -401,8 +493,9 @@ class BaseWindow(ThemedWindow):
             self.TAB_INDEX = None
         self.ui = ui_class()
         self.ui.setupUi(self)
+        self.restore_saved_geometry()
         self.init_theme()
-        self.setWindowTitle("Легенды Пармы")
+        self.setWindowTitle(tr("Легенды Пармы"))
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         self._silent = False
         self._child: Optional[BaseWindow] = None
@@ -441,19 +534,67 @@ class BaseWindow(ThemedWindow):
     def _setup_header(self) -> None:
         session = get_session()
         self._role = session.role if session else ROLE_GUEST
-        self.ui.logout_btn.setText("Войти" if session is None or session.is_guest else "Выйти")
+        language_combo = getattr(self.ui, "languageCombo", None)
+        if language_combo is not None:
+            language_combo.addItem(tr("Русский"), "ru")
+            language_combo.addItem(tr("English"), "en")
+            language_combo.setCurrentIndex(language_combo.findData(current_language()))
+            language_combo.currentIndexChanged.connect(self.change_language)
         self.ui.logout_btn.clicked.connect(self.on_logout)
         network().changed.connect(self.apply_network)
         self.apply_network(api.is_online())
 
+    def change_language(self, index: int) -> None:
+        language_combo = getattr(self.ui, "languageCombo", None)
+        language = language_combo.itemData(index) if language_combo is not None else None
+        if language and language != current_language():
+            self._changing_language = True
+            try:
+                set_language(QApplication.instance(), language)
+            finally:
+                self._changing_language = False
+            self._apply_current_language()
+
+    def _refresh_header_language(self) -> None:
+        language_combo = getattr(self.ui, "languageCombo", None)
+        if language_combo is not None:
+            language_combo.setItemText(0, tr("Русский"))
+            language_combo.setItemText(1, tr("English"))
+            language_combo.setCurrentIndex(language_combo.findData(current_language()))
+        session = get_session()
+        self.ui.logout_btn.setText(tr("Войти" if session is None or session.is_guest else "Выйти"))
+        self._refresh_network_widgets(api.is_online())
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() != QEvent.Type.LanguageChange or not hasattr(self, "ui"):
+            return
+        if getattr(self, "_changing_language", False):
+            return
+        self._apply_current_language()
+
+    def _apply_current_language(self) -> None:
+        tabs = getattr(self.ui, "tabWidget", None)
+        signals_were_blocked = tabs.blockSignals(True) if tabs is not None else False
+        self.ui.retranslateUi(self)
+        if tabs is not None:
+            tabs.blockSignals(signals_were_blocked)
+        self.setWindowTitle(tr("Легенды Пармы"))
+        self._refresh_header_language()
+        if self.isVisible():
+            self.refresh()
+
     def apply_network(self, online: bool) -> None:
+        self._refresh_network_widgets(online)
+
+    def _refresh_network_widgets(self, online: bool) -> None:
         set_flag(self.ui.status_lb, "online", online)
         mode = "Онлайн" if online else "Офлайн"
-        self.ui.role_lb.setText(f"{mode} · {self._role}")
+        self.ui.role_lb.setText(f"{tr(mode)} · {tr(self._role)}")
         banner = getattr(self.ui, "offlineBanner", None)
         if banner is not None:
             banner.setVisible(not online)
-            self.ui.lbl_offline.setText("Офлайн — внешние сервисы недоступны, данные из локальной базы")
+            self.ui.lbl_offline.setText(tr("Офлайн — внешние сервисы недоступны, данные из локальной базы"))
 
     def _setup_tabs(self) -> None:
         tabs = self.ui.tabWidget

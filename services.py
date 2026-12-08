@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import csv
 import hashlib
+import html
 import io
 import json
 import math
@@ -18,6 +19,8 @@ from typing import Any, Optional
 import bcrypt
 
 from config import REGIONS
+from localization import tr
+from security import generate_secret, matching_step, protect_secret, unprotect_secret
 from connection import (
     AuditRepo,
     DatabaseError,
@@ -39,7 +42,16 @@ ROLE_GUEST = "Гость"
 ROLE_USER = "Пользователь"
 ROLE_ADMIN = "Администратор"
 ROUTE_TYPES = ("Пеший", "Водный", "Горный")
+TOUR_STATUS_PLANNED = "Запланирован"
+TOUR_STATUS_IN_PROGRESS = "В процессе"
+TOUR_STATUS_COMPLETED = "Завершён"
 TOUR_STATUS_CANCELLED = "Отменён"
+TOUR_STATUS_TRANSITIONS = {
+    TOUR_STATUS_PLANNED: frozenset((TOUR_STATUS_IN_PROGRESS, TOUR_STATUS_CANCELLED)),
+    TOUR_STATUS_IN_PROGRESS: frozenset((TOUR_STATUS_COMPLETED, TOUR_STATUS_CANCELLED)),
+    TOUR_STATUS_COMPLETED: frozenset(),
+    TOUR_STATUS_CANCELLED: frozenset(),
+}
 
 LOGIN_PATTERN = re.compile(r"[A-Za-z0-9_]{3,50}")
 
@@ -80,6 +92,12 @@ class Session:
         if self.is_guest:
             return False
         return self.is_admin or self.user_id == author_id
+
+
+@dataclass
+class LoginChallenge:
+    session: Session
+    totp_enabled: bool
 
 
 _session: Optional[Session] = None
@@ -142,15 +160,19 @@ def validate_registration(login: str, name: str, password: str, password2: str) 
         errors["name"] = "Укажите имя"
     elif len(name.strip()) > 100:
         errors["name"] = "Имя не длиннее 100 символов"
-    if (
-        len(password) < 8
-        or not re.search(r"[A-Za-zА-Яа-яЁё]", password)
-        or not re.search(r"\d", password)
-    ):
+    if not valid_password(password):
         errors["password"] = "Пароль: не менее 8 символов, буквы и цифры"
     if password != password2:
         errors["password2"] = "Пароль и подтверждение не совпадают"
     return errors
+
+
+def valid_password(password: str) -> bool:
+    return (
+        len(password) >= 8
+        and bool(re.search(r"[A-Za-zА-Яа-яЁё]", password))
+        and bool(re.search(r"\d", password))
+    )
 
 
 def register_user(login: str, name: str, password: str, password2: str) -> None:
@@ -168,12 +190,33 @@ def register_user(login: str, name: str, password: str, password2: str) -> None:
     AuditRepo.log("Регистрация", "Успех", user_id, login)
 
 
+def reset_user_password(session: Optional[Session], user: dict, password: str) -> None:
+    session = require_admin(session)
+    if not valid_password(password):
+        raise ValidationError({"password": "Пароль: не менее 8 символов, буквы и цифры"})
+    UserRepo.set_password_hash(user["id"], hash_password(password))
+    AuditRepo.log("Сброс пароля", "Успех", session.user_id, user["login"])
+
+
+def change_user_name(session: Optional[Session], user: dict, name: str) -> None:
+    session = require_admin(session)
+    normalized = name.strip()
+    if not normalized:
+        raise ValidationError({"name": "Укажите имя пользователя"})
+    if len(normalized) > 100:
+        raise ValidationError({"name": "Имя не длиннее 100 символов"})
+    UserRepo.set_name(user["id"], normalized)
+    AuditRepo.log("Изменение имени", "Успех", session.user_id, user["login"])
+
+
 def _lock_message(seconds: int) -> str:
     minutes = max(1, math.ceil(seconds / 60))
-    return f"Вход заблокирован из-за неудачных попыток. Повторите через {minutes} мин."
+    return tr("Вход заблокирован из-за неудачных попыток. Повторите через {minutes} мин.").format(
+        minutes=minutes
+    )
 
 
-def authenticate(login: str, password: str) -> Session:
+def authenticate(login: str, password: str) -> LoginChallenge:
     login = login.strip()
     if not login or not password:
         raise ServiceError("Введите логин и пароль")
@@ -193,9 +236,78 @@ def authenticate(login: str, password: str) -> Session:
         raise ServiceError("Учётная запись заблокирована администратором")
 
     session = Session(user["id"], user["login"], user["name"], user["role"], False)
+    return LoginChallenge(session, bool(user["totp_enabled"]))
+
+
+def new_totp_secret() -> str:
+    return generate_secret()
+
+
+def _totp_failure(session: Session, details: str = "Неверный код двухфакторной аутентификации") -> None:
+    AuditRepo.log("Вход", "Ошибка", session.user_id, session.login, details)
+    remaining = AuditRepo.login_lock_remaining(session.login)
+    if remaining:
+        raise ServiceError(_lock_message(remaining))
+    raise ServiceError("Неверный код из приложения-аутентификатора")
+
+
+def complete_two_factor_login(
+    challenge: LoginChallenge, code: str, enrollment_secret: Optional[str] = None
+) -> Session:
+    pending = challenge.session
+    remaining = AuditRepo.login_lock_remaining(pending.login)
+    if remaining:
+        raise ServiceError(_lock_message(remaining))
+
+    record = UserRepo.get_totp(pending.user_id)
+    if not record:
+        AuditRepo.log("Вход", "Ошибка", pending.user_id, pending.login, "Учётная запись не найдена")
+        raise ServiceError("Учётная запись не найдена")
+    session = Session(record["id"], record["login"], record["name"], record["role"], False)
+    if record["is_blocked"]:
+        AuditRepo.log("Вход", "Ошибка", session.user_id, session.login, "Учётная запись заблокирована")
+        raise ServiceError("Учётная запись заблокирована администратором")
+    if bool(record["totp_enabled"]) != challenge.totp_enabled:
+        AuditRepo.log("Вход", "Ошибка", session.user_id, session.login, "Изменились настройки 2FA")
+        raise ServiceError("Настройки безопасности изменились. Войдите снова.")
+
+    if challenge.totp_enabled:
+        if not record["totp_secret"]:
+            raise ServiceError("Двухфакторная защита была сброшена. Войдите снова.")
+        try:
+            secret = unprotect_secret(record["totp_secret"])
+        except (OSError, RuntimeError, ValueError) as exc:
+            AuditRepo.log(
+                "Вход", "Ошибка", session.user_id, session.login,
+                "Не удалось расшифровать секрет 2FA",
+            )
+            raise ServiceError(
+                "Не удалось расшифровать секрет 2FA. Администратор должен сбросить 2FA."
+            ) from exc
+        step = matching_step(secret, code)
+        last_step = record["totp_last_step"]
+        if step is None or (last_step is not None and step <= int(last_step)):
+            _totp_failure(session)
+        if not UserRepo.consume_totp_step(session.user_id, step):
+            _totp_failure(session)
+    else:
+        if not enrollment_secret:
+            raise ServiceError("Сначала подключите приложение-аутентификатор")
+        step = matching_step(enrollment_secret, code)
+        if step is None:
+            _totp_failure(session)
+        UserRepo.enable_totp(session.user_id, protect_secret(enrollment_secret), step)
+        AuditRepo.log("Подключение 2FA", "Успех", session.user_id, session.login)
+
     set_session(session)
-    AuditRepo.log("Вход", "Успех", user["id"], login)
+    AuditRepo.log("Вход", "Успех", session.user_id, session.login)
     return session
+
+
+def reset_user_totp(session: Optional[Session], user: dict) -> None:
+    session = require_admin(session)
+    UserRepo.reset_totp(user["id"])
+    AuditRepo.log("Сброс 2FA", "Успех", session.user_id, user["login"])
 
 
 def remembered_login() -> str:
@@ -222,7 +334,9 @@ def validate_route(data: dict) -> dict[str, str]:
     if data.get("route_type") not in ROUTE_TYPES:
         errors["route_type"] = "Выберите тип маршрута"
     if (data.get("region") or "").strip() not in REGIONS:
-        errors["region"] = f"Допустимый регион: {', '.join(REGIONS)}"
+        errors["region"] = tr("Допустимый регион: {regions}").format(
+            regions=", ".join(tr(region) for region in REGIONS)
+        )
     if not data.get("distance_km") or data["distance_km"] <= 0:
         errors["distance_km"] = "Протяжённость должна быть больше 0"
     elif data["distance_km"] > 999999.99:
@@ -349,6 +463,27 @@ def can_edit_tour(session: Optional[Session], tour: dict) -> bool:
     return session.is_admin or session.user_id == tour["user_account_id"]
 
 
+def validate_tour_status_transition(current: Optional[str], target: str) -> None:
+    """Проверяет переход тура по конечному набору состояний."""
+    if current is None:
+        if target != TOUR_STATUS_PLANNED:
+            raise ServiceError("Новый тур должен иметь статус «Запланирован»")
+        return
+    if current == target:
+        return
+    allowed = TOUR_STATUS_TRANSITIONS.get(current, frozenset())
+    if target not in allowed:
+        raise ServiceError(
+            tr("Недопустимый переход статуса тура: «{current}» → «{target}»").format(
+                current=tr(current), target=tr(target)
+            )
+        )
+
+
+def available_tour_statuses(current: str) -> frozenset[str]:
+    return frozenset((current, *TOUR_STATUS_TRANSITIONS.get(current, ())))
+
+
 def save_tour(
     session: Optional[Session],
     tour_id: Optional[int],
@@ -368,6 +503,17 @@ def save_tour(
             raise ServiceError("Тур не найден")
         if not can_edit_tour(session, tour):
             raise PermissionDenied("Изменять тур может его организатор или администратор")
+        statuses = {status["id"]: status["name"] for status in TourRepo.statuses()}
+        target_status = statuses.get(status_id)
+        if target_status is None:
+            raise ServiceError("Статус тура не найден")
+        validate_tour_status_transition(tour["status"], target_status)
+    else:
+        statuses = {status["id"]: status["name"] for status in TourRepo.statuses()}
+        target_status = statuses.get(status_id)
+        if target_status is None:
+            raise ServiceError("Статус тура не найден")
+        validate_tour_status_transition(None, target_status)
     saved_id = TourRepo.save(tour_id, name.strip(), start, end, status_id, session.user_id, route_ids)
     AuditRepo.log(
         "Изменение тура" if tour_id else "Планирование тура",
@@ -380,6 +526,7 @@ def change_tour_status(session: Optional[Session], tour: dict, status_id: int, s
     session = require_user(session)
     if not can_edit_tour(session, tour):
         raise PermissionDenied("Менять статус тура может его организатор или администратор")
+    validate_tour_status_transition(tour["status"], status_name)
     TourRepo.set_status(tour["id"], status_id)
     AuditRepo.log(
         "Изменение статуса тура", "Успех", session.user_id, tour["name"], f"Статус: {status_name}"
@@ -483,15 +630,24 @@ DATASETS: dict[str, dict] = {
         "columns": [("name", "Название"), ("region", "Регион"), ("description", "Описание")],
     },
 }
-EXPORT_FORMATS = ("CSV", "Excel", "JSON")
-FORMAT_EXTENSIONS = {"CSV": ".csv", "Excel": ".xlsx", "JSON": ".json"}
+EXPORT_FORMATS = ("CSV", "Excel", "JSON", "PDF")
+FORMAT_EXTENSIONS = {"CSV": ".csv", "Excel": ".xlsx", "JSON": ".json", "PDF": ".pdf"}
+CSV_ENCODINGS = {
+    "UTF-8 с BOM": "utf-8-sig",
+    "UTF-8": "utf-8",
+    "Windows-1251": "cp1251",
+}
+CSV_DELIMITERS = {"Точка с запятой": ";", "Запятая": ",", "Табуляция": "\t"}
 
 
-def load_dataset(key: str, filters: Optional[dict] = None) -> list[dict]:
+def load_dataset(
+    key: str, filters: Optional[dict] = None, selected_ids: Optional[list[int]] = None
+) -> list[dict]:
     filters = filters or {}
     if key == "routes":
-        return [
+        rows = [
             {
+                "id": r["id"],
                 "name": r["name"], "route_type": r["route_type"],
                 "distance_km": float(r["distance_km"]), "duration_h": float(r["duration_h"]),
                 "region": r["region"],
@@ -504,6 +660,10 @@ def load_dataset(key: str, filters: Optional[dict] = None) -> list[dict]:
                 show_deleted=filters.get("show_deleted", False)
             )
         ]
+        if selected_ids is not None:
+            selected = set(selected_ids)
+            rows = [row for row in rows if row["id"] in selected]
+        return rows
     if key == "points":
         return [
             {
@@ -529,13 +689,27 @@ def _csv_value(value: Any) -> str:
     return str(value)
 
 
-def _csv_bytes(columns: list[str], rows: list[dict]) -> bytes:
+def _csv_bytes(
+    columns: list[str],
+    rows: list[dict],
+    delimiter: str = ";",
+    encoding: str = "utf-8-sig",
+) -> bytes:
+    if delimiter not in CSV_DELIMITERS.values():
+        raise ServiceError("Неподдерживаемый разделитель CSV")
+    if encoding not in CSV_ENCODINGS.values():
+        raise ServiceError("Неподдерживаемая кодировка CSV")
     buffer = io.StringIO(newline="")
-    writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
+    writer = csv.writer(buffer, delimiter=delimiter, lineterminator="\r\n")
     writer.writerow(columns)
     for row in rows:
         writer.writerow([_csv_value(row.get(c)) for c in columns])
-    return buffer.getvalue().encode("utf-8-sig")
+    try:
+        return buffer.getvalue().encode(encoding)
+    except UnicodeEncodeError as exc:
+        raise ServiceError(
+            "В выбранной кодировке CSV нельзя сохранить один или несколько символов"
+        ) from exc
 
 
 def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
@@ -556,9 +730,69 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
     return buffer.getvalue()
 
 
+def _pdf_bytes(columns: list[str], rows: list[dict]) -> bytes:
+    from PySide6.QtCore import QBuffer, QIODevice, QRectF, QSizeF
+    from PySide6.QtGui import QFont, QPainter, QPdfWriter
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtGui import QTextDocument
+
+    if QApplication.instance() is None:
+        raise ServiceError("Для экспорта в PDF требуется графическая сессия приложения")
+    header = "".join(f"<th>{html.escape(column)}</th>" for column in columns)
+    body = "".join(
+        "<tr>" + "".join(f"<td>{html.escape(_csv_value(row.get(column)))}</td>" for column in columns) + "</tr>"
+        for row in rows
+    )
+    document = QTextDocument()
+    document.setDefaultFont(QFont("Arial", 9))
+    document.setHtml(
+        "<html><head><meta charset='utf-8'><style>"
+        "table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:4px}"
+        "th{background:#e8ede4}tr{page-break-inside:avoid}"
+        "</style></head><body><table><thead><tr>"
+        + header + "</tr></thead><tbody>" + body + "</tbody></table></body></html>"
+    )
+    buffer = QBuffer()
+    if not buffer.open(QIODevice.OpenModeFlag.WriteOnly):
+        raise ServiceError("Не удалось подготовить PDF для записи")
+    writer = QPdfWriter(buffer)
+    writer.setResolution(96)
+    page_width, page_height = writer.width(), writer.height()
+    document.setPageSize(QSizeF(page_width, page_height))
+    painter = QPainter(writer)
+    if not painter.isActive():
+        buffer.close()
+        raise ServiceError("Не удалось сформировать PDF")
+    try:
+        for page in range(document.pageCount()):
+            if page:
+                writer.newPage()
+            painter.save()
+            painter.translate(0, -page * page_height)
+            document.drawContents(painter, QRectF(0, page * page_height, page_width, page_height))
+            painter.restore()
+    finally:
+        painter.end()
+    result = bytes(buffer.data())
+    buffer.close()
+    if not result.startswith(b"%PDF-"):
+        raise ServiceError("PDF не был сформирован")
+    return result
+
+
+def paginate_records(records: list[dict], page: int, page_size: int) -> tuple[list[dict], int]:
+    if page_size < 1:
+        raise ValueError("Размер страницы должен быть положительным")
+    page_count = max(1, math.ceil(len(records) / page_size))
+    current_page = min(max(page, 0), page_count - 1)
+    start = current_page * page_size
+    return records[start:start + page_size], page_count
+
+
 def export_data(
     session: Optional[Session], dataset: str, columns: list[str], fmt: str, path: str,
-    filters: Optional[dict] = None,
+    filters: Optional[dict] = None, csv_delimiter: str = ";",
+    csv_encoding: str = "utf-8-sig", selected_ids: Optional[list[int]] = None,
 ) -> list[str]:
     """Экспортирует выбранный набор данных (маршруты, точки или заповедники) в выбранный файл с учётом фильтров."""
     session = require_user(session)
@@ -566,22 +800,33 @@ def export_data(
         raise ServiceError("Неизвестный формат файла")
     if dataset not in DATASETS:
         raise ServiceError("Неизвестный набор данных")
+    if selected_ids is not None:
+        if dataset != "routes":
+            raise ServiceError("Экспорт выбранных строк доступен только для маршрутов")
+        if not selected_ids or any(
+            isinstance(route_id, bool) or not isinstance(route_id, int) or route_id < 1
+            for route_id in selected_ids
+        ):
+            raise ServiceError("Выберите хотя бы один маршрут для экспорта")
     chosen = [c for c, _ in DATASETS[dataset]["columns"] if c in columns]
     if not chosen:
         raise ServiceError("Выберите хотя бы одну колонку")
     export_filters = dict(filters or {})
     if dataset == "routes" and not session.is_admin:
         export_filters["show_deleted"] = False
-    rows = load_dataset(dataset, export_filters)
+    rows = load_dataset(dataset, export_filters, selected_ids)
     if fmt == "CSV":
-        content = _csv_bytes(chosen, rows)
+        content = _csv_bytes(chosen, rows, csv_delimiter, csv_encoding)
     elif fmt == "Excel":
         content = _excel_bytes({DATASETS[dataset]["title"]: (chosen, rows)})
+    elif fmt == "PDF":
+        content = _pdf_bytes(chosen, rows)
     else:
         content = json.dumps([{c: r.get(c) for c in chosen} for r in rows], ensure_ascii=False, indent=2).encode("utf-8")
     write_file(path, content)
     AuditRepo.log("Экспорт данных", "Успех", session.user_id, path,
-                  f"{DATASETS[dataset]['title']}; формат {fmt}")
+                  f"{DATASETS[dataset]['title']}; формат {fmt}"
+                  + (f"; выбранных строк {len(rows)}" if selected_ids is not None else ""))
     return [path]
 
 
@@ -598,13 +843,33 @@ class ImportResult:
         return not self.errors
 
     def summary(self) -> str:
-        return f"Добавлено {self.added} · обновлено {self.updated} · пропущено {self.skipped}"
+        return tr("Добавлено {added} · обновлено {updated} · пропущено {skipped}").format(
+            added=self.added, updated=self.updated, skipped=self.skipped
+        )
 
 
 IMPORT_REQUIRED = {
     "routes": ["name", "route_type", "distance_km", "duration_h", "region"],
     "points": ["name", "latitude", "longitude", "reserve"],
     "reserves": ["name", "region"],
+}
+IMPORT_FIELDS = {
+    "routes": ["name", "route_type", "distance_km", "duration_h", "region", "description"],
+    "points": ["name", "latitude", "longitude", "altitude_m", "reserve", "route", "description"],
+    "reserves": ["name", "region", "description"],
+}
+IMPORT_FIELD_LABELS = {
+    "name": "Название",
+    "route_type": "Тип маршрута",
+    "distance_km": "Протяжённость, км",
+    "duration_h": "Время, ч",
+    "region": "Регион",
+    "description": "Описание",
+    "latitude": "Широта",
+    "longitude": "Долгота",
+    "altitude_m": "Высота, м",
+    "reserve": "Заповедник",
+    "route": "Маршрут",
 }
 MAX_REPORTED_ERRORS = 1000
 MAX_AUDIT_IMPORT_ERRORS = 100
@@ -687,6 +952,31 @@ def read_import_file(path: str, dataset: str) -> list[dict]:
     return [
         {str(k).strip().lower(): _normalize_cell(v) for k, v in row.items() if k is not None}
         for row in raw
+    ]
+
+
+def preview_import_file(path: str, dataset: str, limit: int = 10) -> dict:
+    if dataset not in IMPORT_FIELDS:
+        raise ServiceError("Неизвестный набор данных")
+    if limit < 1:
+        raise ValueError("Размер предпросмотра должен быть положительным")
+    rows = read_import_file(path, dataset)
+    if not rows:
+        raise ServiceError("Файл не содержит данных")
+    headers = list(dict.fromkeys(key for row in rows for key in row))
+    return {"headers": headers, "rows": rows[:limit], "total": len(rows)}
+
+
+def map_import_columns(rows: list[dict], mapping: dict[str, str]) -> list[dict]:
+    sources = set().union(*(row.keys() for row in rows)) if rows else set()
+    targets = list(mapping.values())
+    if any(source not in sources for source in mapping):
+        raise ServiceError("Сопоставление содержит колонку, которой нет в файле")
+    if len(targets) != len(set(targets)):
+        raise ServiceError("Одну колонку нельзя сопоставить нескольким полям")
+    return [
+        {mapping[source]: value for source, value in row.items() if source in mapping}
+        for row in rows
     ]
 
 
@@ -838,12 +1128,20 @@ def _check_reserves(rows: list[dict], errors: list) -> tuple[list[dict], int]:
     return records, duplicates
 
 
-def import_data(session: Optional[Session], path: str, dataset: str) -> ImportResult:
+def import_data(
+    session: Optional[Session], path: str, dataset: str, mapping: Optional[dict[str, str]] = None
+) -> ImportResult:
     """Импортирует файл одной транзакцией. При любой ошибке данные не изменяются."""
     session = require_user(session)
+    if dataset not in IMPORT_REQUIRED:
+        raise ServiceError("Неизвестный набор данных")
     file_name = Path(path).name
     try:
         rows = read_import_file(path, dataset)
+        if mapping is not None:
+            if any(target not in IMPORT_FIELDS[dataset] for target in mapping.values()):
+                raise ServiceError("Сопоставление содержит неизвестное поле")
+            rows = map_import_columns(rows, mapping)
     except ServiceError as exc:
         AuditRepo.log("Импорт данных", "Ошибка", session.user_id, file_name, str(exc))
         raise

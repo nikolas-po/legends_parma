@@ -6,6 +6,7 @@ import html
 import json
 import logging
 import math
+import os
 import re
 import threading
 import time
@@ -16,6 +17,7 @@ from urllib.parse import urlsplit
 import requests
 import requests.adapters
 
+from localization import tr
 from config import (
     DEFAULT_TIMEOUT,
     DEFAULT_TTL,
@@ -23,6 +25,7 @@ from config import (
     MAP_TILES_URL,
     OPENWEATHER_KEY,
     OPENWEATHER_URL,
+    OVERPASS_BACKUP_URLS,
     OVERPASS_FALLBACK_URL,
     OVERPASS_URL,
     PHOTOS_DIR,
@@ -32,7 +35,9 @@ from config import (
     WIKIMEDIA_ARTICLES_URL,
     WIKIMEDIA_COMMONS_URL,
 )
-from connection import CacheRepo, QueueRepo, get_setting, set_setting
+from connection import CacheRepo, QueueRepo, delete_setting, get_setting, set_setting
+from security import SECRET_PREFIX as _ENCRYPTED_SECRET_PREFIX
+from security import protect_secret as _protect_secret, unprotect_secret as _unprotect_secret
 
 log = logging.getLogger("legends_parma")
 
@@ -50,8 +55,13 @@ _session.mount("http://", requests.adapters.HTTPAdapter(pool_connections=4, pool
 _online: Optional[bool] = None
 _listeners: list[Callable[[bool], None]] = []
 _blocked_until: dict[str, float] = {}
+_request_metrics = {"requests": 0, "errors": 0}
+_request_metrics_lock = threading.Lock()
+_preferred_overpass_url: Optional[str] = None
 DEFAULT_RETRY_SECONDS = 60
 MAX_RETRY_SECONDS = 600
+DEFAULT_RETRY_COUNT = 2
+MAX_RETRY_COUNT = 5
 _tile_slots = threading.BoundedSemaphore(4)
 _tile_state: dict = {"active": 0, "blocked_until": {}, "last_error": ""}
 TILE_BLOCK_SECONDS = 600
@@ -64,6 +74,21 @@ TILE_ATTRIBUTIONS = (
 
 def add_status_listener(listener: Callable[[bool], None]) -> None:
     _listeners.append(listener)
+
+
+def request_stats() -> dict[str, int]:
+    with _request_metrics_lock:
+        return dict(_request_metrics)
+
+
+def _record_request(url: str, status: Optional[int], failed: bool) -> None:
+    with _request_metrics_lock:
+        _request_metrics["requests"] += 1
+        _request_metrics["errors"] += int(failed)
+    if failed:
+        log.warning("Сбой запроса к внешнему сервису %s (HTTP %s)", urlsplit(url).netloc, status or "нет ответа")
+    else:
+        log.info("Запрос к внешнему сервису %s завершён (HTTP %s)", urlsplit(url).netloc, status)
 
 
 def is_online() -> bool:
@@ -101,12 +126,29 @@ def _display_time(text: str) -> str:
     return datetime.strptime(text, TIME_FORMAT).strftime(DISPLAY_FORMAT)
 
 
+def _encrypt_api_key(key: str) -> str:
+    return _protect_secret(key)
+
+
+def _decrypt_api_key(value: str) -> str:
+    return _unprotect_secret(value)
+
+
 def get_openweather_key() -> str:
-    return get_setting("openweather_key", OPENWEATHER_KEY)
+    value = get_setting("openweather_key", "")
+    if value.startswith(_ENCRYPTED_SECRET_PREFIX):
+        return _decrypt_api_key(value)
+    if value:
+        set_openweather_key(value)
+        return value
+    return OPENWEATHER_KEY
 
 
 def set_openweather_key(key: str) -> None:
-    set_setting("openweather_key", key)
+    if key:
+        set_setting("openweather_key", _encrypt_api_key(key))
+    else:
+        delete_setting("openweather_key")
 
 
 def get_overpass_url() -> str:
@@ -114,6 +156,8 @@ def get_overpass_url() -> str:
 
 
 def set_overpass_url(url: str) -> None:
+    global _preferred_overpass_url
+    _preferred_overpass_url = None
     set_setting("overpass_url", url)
 
 
@@ -137,6 +181,19 @@ def get_timeout() -> int:
 
 def set_timeout(seconds: int) -> None:
     set_setting("api_timeout", str(seconds))
+
+
+def get_retry_count() -> int:
+    try:
+        return min(MAX_RETRY_COUNT, max(0, int(get_setting("api_retry_count", str(DEFAULT_RETRY_COUNT)))))
+    except ValueError:
+        return DEFAULT_RETRY_COUNT
+
+
+def set_retry_count(count: int) -> None:
+    if not 0 <= count <= MAX_RETRY_COUNT:
+        raise ValueError(f"Количество повторов должно быть от 0 до {MAX_RETRY_COUNT}")
+    set_setting("api_retry_count", str(count))
 
 
 def cache_get(key: str, allow_expired: bool = False) -> Optional[dict]:
@@ -173,11 +230,20 @@ def cache_stats() -> dict:
     return stats
 
 
-def cache_clear() -> int:
-    count = CacheRepo.clear()
-    for file in _photo_files():
-        file.unlink(missing_ok=True)
+def cache_clear(service: Optional[str] = None) -> int:
+    if service is not None and service not in SERVICES:
+        raise ValueError(f"Неизвестный сервис кеша: {service}")
+    count = CacheRepo.clear(service)
+    if service is None or service == "Wikimedia":
+        for file in _photo_files():
+            file.unlink(missing_ok=True)
     return count
+
+
+def cache_cleanup() -> int:
+    """Removes cache entries whose TTL expired more than 30 days ago."""
+    stale_retention_seconds = 30 * 24 * 60 * 60
+    return CacheRepo.purge_expired(_now_text(-stale_retention_seconds))
 
 
 def queue_add(service: str, params: dict) -> int:
@@ -211,10 +277,12 @@ def queue_fingerprint() -> str:
 def queue_describe(item: dict) -> str:
     params = item["params"]
     if "title" in params:
-        return f"Описание: {params['title']}"
+        return tr("Описание: {title}").format(title=params["title"])
     if "lat" in params and "lon" in params:
         kind = "Фото" if item["service"] == "Wikimedia" else "Объекты" if item["service"] == "Overpass" else "Погода"
-        return f"{kind}: {params['lat']:.4f}, {params['lon']:.4f}"
+        return tr("{kind}: {lat}, {lon}").format(
+            kind=tr(kind), lat=f"{params['lat']:.4f}", lon=f"{params['lon']:.4f}"
+        )
     return json.dumps(params, ensure_ascii=False)
 
 
@@ -234,31 +302,72 @@ def _blocked_seconds(host: str) -> int:
     return int(_blocked_until.get(host, 0) - time.time())
 
 
-def _request(method: str, url: str, timeout: Optional[int] = None, **kwargs):
+def _request(
+    method: str, url: str, timeout: Optional[int] = None,
+    retries: Optional[int] = None, **kwargs,
+):
     """Возвращает (данные, текст ошибки, HTTP-код). После ответа 429 хост не запрашивается до конца паузы."""
     host = urlsplit(url).netloc
     wait = _blocked_seconds(host)
     if wait > 0:
         return None, _limit_message(wait), 429
+    retry_limit = get_retry_count() if retries is None else min(MAX_RETRY_COUNT, max(0, retries))
+    headers = {"User-Agent": USER_AGENT}
+    headers.update(kwargs.pop("headers", {}))
+    kwargs["headers"] = headers
+    for attempt in range(retry_limit + 1):
+        try:
+            resp = _session.request(method, url, timeout=timeout or get_timeout(), **kwargs)
+        except requests.Timeout:
+            _record_request(url, None, failed=True)
+            if attempt < retry_limit:
+                time.sleep(min(0.25 * (2 ** attempt), 1.0))
+                continue
+            _set_online(False)
+            return None, "Таймаут запроса", None
+        except requests.RequestException:
+            _record_request(url, None, failed=True)
+            if attempt < retry_limit:
+                time.sleep(min(0.25 * (2 ** attempt), 1.0))
+                continue
+            _set_online(False)
+            return None, "Нет соединения с сервисом", None
+        _set_online(True)
+        if resp.status_code == 429:
+            _record_request(url, resp.status_code, failed=True)
+            seconds = _retry_after(resp)
+            _blocked_until[host] = time.time() + seconds
+            return None, _limit_message(seconds), 429
+        if 500 <= resp.status_code <= 599:
+            _record_request(url, resp.status_code, failed=True)
+            if attempt < retry_limit:
+                time.sleep(min(0.25 * (2 ** attempt), 1.0))
+                continue
+            return None, f"Ошибка сервиса (HTTP {resp.status_code})", resp.status_code
+        if resp.status_code >= 400:
+            _record_request(url, resp.status_code, failed=True)
+            return None, f"Ошибка сервиса (HTTP {resp.status_code})", resp.status_code
+        break
     try:
-        resp = _session.request(method, url, timeout=timeout or get_timeout(), **kwargs)
-    except requests.Timeout:
-        _set_online(False)
-        return None, "Таймаут запроса", None
-    except requests.RequestException:
-        _set_online(False)
-        return None, "Нет соединения с сервисом", None
-    _set_online(True)
-    if resp.status_code == 429:
-        seconds = _retry_after(resp)
-        _blocked_until[host] = time.time() + seconds
-        return None, _limit_message(seconds), 429
-    if resp.status_code >= 400:
-        return None, f"Ошибка сервиса (HTTP {resp.status_code})", resp.status_code
-    try:
-        return resp.json(), None, resp.status_code
+        result = resp.json()
     except ValueError:
-        return None, "Некорректный ответ сервиса", resp.status_code
+        _record_request(url, resp.status_code, failed=True)
+        content_type = str(getattr(resp, "headers", {}).get("Content-Type", "")).casefold()
+        body = getattr(resp, "text", "")
+        visible = _plain(body[:4000]) if isinstance(body, str) else ""
+        if "open64:" in visible and "No such file" in visible:
+            error = "Сервер Overpass не может открыть базу данных"
+        else:
+            match = re.search(r"\bError\s*:\s*(.+)", visible, re.IGNORECASE)
+            if match:
+                error = f"Ошибка сервера: {match.group(1).strip()[:200]}"
+            elif "html" in content_type or visible.startswith("<?xml"):
+                error = "Сервер вернул HTML вместо JSON"
+            else:
+                error = "Некорректный ответ сервиса (ожидался JSON)"
+        return None, error, resp.status_code
+    _record_request(url, resp.status_code, failed=False)
+    return result, None, resp.status_code
 
 
 def _fallback(key: str, empty: dict, error: Optional[str]) -> dict:
@@ -313,9 +422,19 @@ def fetch_weather(lat: float, lon: float, use_cache: bool = True) -> dict:
 
 
 def _overpass_urls(configured_url: Optional[str] = None) -> list[str]:
-    urls = [configured_url or get_overpass_url() or OVERPASS_URL]
-    if OVERPASS_FALLBACK_URL not in urls:
-        urls.append(OVERPASS_FALLBACK_URL)
+    urls: list[str] = []
+    preferred = _preferred_overpass_url if configured_url is None else None
+    candidates = (
+        preferred,
+        configured_url or get_overpass_url(),
+        OVERPASS_URL,
+        *OVERPASS_BACKUP_URLS,
+        OVERPASS_FALLBACK_URL,
+    )
+    for candidate in candidates:
+        normalized = (candidate or "").strip().rstrip("/")
+        if normalized and normalized not in urls:
+            urls.append(normalized)
     return urls
 
 
@@ -339,11 +458,25 @@ def fetch_overpass_poi(
         f"[out:json][timeout:{get_timeout()}];"
         f'node(around:{radius_m},{lat},{lon})["name"];out body 15;'
     )
-    data, error = None, None
+    data: Optional[dict] = None
+    error: Optional[str] = None
     for url in _overpass_urls():
-        data, error, _ = _request("POST", url, data={"data": query})
-        if data is not None:
-            break
+        response, request_error, _ = _request(
+            "POST", url, data={"data": query}, headers={"Accept": "application/json"}
+        )
+        if request_error:
+            error = request_error
+            continue
+        if not isinstance(response, dict) or not isinstance(response.get("elements"), list):
+            error = "Overpass вернул JSON без списка объектов"
+            continue
+        if response.get("remark"):
+            error = f"Ошибка Overpass: {str(response['remark'])[:200]}"
+            continue
+        data = response
+        global _preferred_overpass_url
+        _preferred_overpass_url = url
+        break
     if data is None:
         queue_add("Overpass", {"lat": round(lat, 4), "lon": round(lon, 4), "radius": radius_m})
         return _fallback(key, {"elements": []}, error)
@@ -669,35 +802,31 @@ def fetch_tile(z: int, x: int, y: int) -> Optional[bytes]:
     return None
 
 
-def _overpass_status(interpreter_url: str, timeout: Optional[int] = None) -> tuple[bool, str]:
-    """Проверка через служебную страницу /status: она не считается запросом данных."""
-    host = urlsplit(interpreter_url).netloc
-    wait = _blocked_seconds(host)
-    if wait > 0:
-        return False, _limit_message(wait)
-    status_url = re.sub(r"/interpreter/?$", "/status", interpreter_url)
-    try:
-        resp = _session.get(
-            status_url, timeout=timeout or get_timeout(), headers={"User-Agent": USER_AGENT}
-        )
-    except requests.RequestException:
-        _set_online(False)
-        return False, "нет соединения"
-    _set_online(True)
-    if resp.status_code == 429:
-        seconds = _retry_after(resp)
-        _blocked_until[host] = time.time() + seconds
-        return False, _limit_message(seconds)
-    if resp.status_code >= 400:
-        return False, f"ошибка сервиса (HTTP {resp.status_code})"
-    text = resp.text
-    free = re.search(r"(\d+) slots? available now", text)
-    if free and int(free.group(1)) > 0:
-        return True, f"доступен, свободных слотов: {free.group(1)}"
-    later = re.search(r"in (\d+) seconds", text)
-    if later:
-        return False, f"лимит для вашего IP исчерпан, освободится через {later.group(1)} с"
-    return True, "доступен"
+def _overpass_status(
+    interpreter_url: str,
+    timeout: Optional[int] = None,
+    retries: Optional[int] = None,
+) -> tuple[bool, str]:
+    """Проверяет не только хост, но и рабочий JSON-ответ интерпретатора Overpass."""
+    query = (
+        f"[out:json][timeout:{timeout or get_timeout()}];"
+        "node(around:1,61.67,50.82);out ids;"
+    )
+    data, error, _ = _request(
+        "POST",
+        interpreter_url,
+        timeout=timeout,
+        retries=retries,
+        data={"data": query},
+        headers={"Accept": "application/json"},
+    )
+    if (
+        isinstance(data, dict)
+        and isinstance(data.get("elements"), list)
+        and not data.get("remark")
+    ):
+        return True, "доступен"
+    return False, error or "интерпретатор вернул данные неверного формата"
 
 
 def test_connection(
@@ -705,11 +834,12 @@ def test_connection(
     openweather_key: Optional[str] = None,
     overpass_url: Optional[str] = None,
     timeout: Optional[int] = None,
+    retries: Optional[int] = None,
 ) -> tuple[bool, str]:
     if service == "Overpass":
         problems = []
         for url in _overpass_urls(overpass_url):
-            ok, message = _overpass_status(url, timeout)
+            ok, message = _overpass_status(url, timeout, retries)
             host = urlsplit(url).netloc
             if ok:
                 return True, f"{message} ({host})"
@@ -723,6 +853,7 @@ def test_connection(
             "GET",
             OPENWEATHER_URL,
             timeout=timeout,
+            retries=retries,
             params={"lat": 61.67, "lon": 50.82, "appid": key, "units": "metric"},
         )
         if code == 401:
@@ -732,6 +863,7 @@ def test_connection(
         data, error, _ = _request(
             "GET", WIKIMEDIA_API_URL,
             timeout=timeout,
+            retries=retries,
             params={"action": "wbsearchentities", "search": "Сыктывкар", "language": "ru",
                     "type": "item", "limit": 1, "format": "json"},
             headers={"Accept": "application/json", "User-Agent": USER_AGENT},
@@ -747,8 +879,17 @@ def process_queue(services: Optional[set[str]] = None, limit: int = 50) -> list[
         if item["status"] == STATUS_PENDING and (services is None or item["service"] in services)
     ][:limit]
     results = []
+    failed_services: dict[str, str] = {}
     for item in pending:
         service, params = item["service"], item["params"]
+        if service in failed_services:
+            message = failed_services[service]
+            queue_set_status(item["id"], STATUS_PENDING, message)
+            results.append({
+                "id": item["id"], "service": service,
+                "status": STATUS_PENDING, "message": message,
+            })
+            continue
         ok, message = False, ""
         try:
             if service == "OpenWeather":
@@ -767,15 +908,22 @@ def process_queue(services: Optional[set[str]] = None, limit: int = 50) -> list[
                 )
             else:
                 res = {"source": "offline", "error": "Неизвестный сервис"}
-            ok = res.get("source") == service and not res.get("_cached")
+            ok = (
+                res.get("source") == service
+                and not res.get("_cached")
+                and not res.get("_stale")
+                and not res.get("_error")
+            )
             message = "" if ok else (res.get("error") or res.get("_error") or "Сервис недоступен")
         except Exception:
             log.exception("Ошибка при выполнении запроса очереди")
             message = "Непредвиденная ошибка при выполнении запроса"
         status = STATUS_DONE if ok else STATUS_PENDING
         queue_set_status(item["id"], status, None if ok else message)
+        if not ok:
+            failed_services[service] = message
         results.append({"id": item["id"], "service": service, "status": status,
                         "message": message})
-    if results:
-        set_setting("last_sync", datetime.now().strftime(DISPLAY_FORMAT))
+    if any(item["status"] == STATUS_DONE for item in results):
+        set_setting("last_sync_success", datetime.now().strftime(DISPLAY_FORMAT))
     return results

@@ -51,6 +51,10 @@ OVERPASS_URL = os.getenv("LP_OVERPASS_URL", "https://overpass-api.de/api/interpr
 OVERPASS_FALLBACK_URL = os.getenv(
     "LP_OVERPASS_FALLBACK_URL", "https://overpass.private.coffee/api/interpreter"
 )
+OVERPASS_BACKUP_URLS = (
+    "https://overpass.openstreetmap.fr/api/interpreter",
+    "https://overpass.osm.ch/api/interpreter",
+)
 OPENWEATHER_URL = os.getenv(
     "LP_OPENWEATHER_URL", "https://api.openweathermap.org/data/2.5/weather"
 )
