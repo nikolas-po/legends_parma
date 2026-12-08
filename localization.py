@@ -270,7 +270,7 @@ _ENGLISH = {
     "Действие не выполнено": "Action failed",
     "Не удалось подключиться к базе данных": "Could not connect to the database",
     "Нет соединения с базой данных": "No database connection",
-    "Структура базы данных не соответствует приложению; проверьте и примените database/add_totp_columns.sql": "The database schema is outdated. An administrator must apply database/add_totp_columns.sql.",
+    "Структура базы данных не соответствует текущей версии приложения; проверьте, что использована актуальная database/schema.sql": "The database schema does not match this application version. Verify that database/schema.sql was used.",
     "Непредвиденная ошибка": "Unexpected error",
     "Непредвиденная ошибка. Подробности записаны в файл data/app.log.": "Unexpected error. Details were written to data/app.log.",
     "Для входа подтвердите код из приложения-аутентификатора.": "Verify the code in your authenticator app to sign in.",
