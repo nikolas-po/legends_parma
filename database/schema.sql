@@ -12,6 +12,9 @@ CREATE TABLE IF NOT EXISTS user_account (
     password_hash VARCHAR(255) NOT NULL,
     role VARCHAR(20) NOT NULL DEFAULT 'Пользователь',
     is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
+    totp_secret VARCHAR(1024) NULL,
+    totp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    totp_last_step BIGINT NULL,
     PRIMARY KEY (id),
     UNIQUE KEY uq_user_account_login (login),
     CONSTRAINT chk_user_account_role
@@ -41,6 +44,7 @@ CREATE TABLE IF NOT EXISTS route (
     PRIMARY KEY (id),
     KEY idx_route_name (name),
     KEY idx_route_deleted (is_deleted),
+    KEY idx_route_filters (is_deleted, route_type, region, name),
     KEY idx_route_author (user_account_id),
     CONSTRAINT chk_route_type CHECK (route_type IN ('Пеший', 'Водный', 'Горный')),
     CONSTRAINT chk_route_distance CHECK (distance_km > 0),
@@ -150,7 +154,48 @@ CREATE TABLE IF NOT EXISTS audit_log (
     PRIMARY KEY (id),
     KEY idx_audit_created_at (created_at),
     KEY idx_audit_user_action (user_account_id, action, result),
+    KEY idx_audit_user_date (user_account_id, created_at),
     CONSTRAINT chk_audit_result CHECK (result IN ('Успех', 'Ошибка')),
     CONSTRAINT fk_audit_user FOREIGN KEY (user_account_id)
         REFERENCES user_account (id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
+
+DELIMITER //
+CREATE TRIGGER trg_tour_initial_status
+BEFORE INSERT ON tour
+FOR EACH ROW
+BEGIN
+    DECLARE new_status VARCHAR(30);
+    SELECT name INTO new_status
+    FROM tour_status
+    WHERE id = NEW.tour_status_id;
+    IF new_status <> 'Запланирован' THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'A new tour must have the planned status';
+    END IF;
+END//
+
+CREATE TRIGGER trg_tour_status_transition
+BEFORE UPDATE ON tour
+FOR EACH ROW
+BEGIN
+    DECLARE old_status VARCHAR(30);
+    DECLARE new_status VARCHAR(30);
+    SELECT name INTO old_status
+    FROM tour_status
+    WHERE id = OLD.tour_status_id;
+    SELECT name INTO new_status
+    FROM tour_status
+    WHERE id = NEW.tour_status_id;
+    IF new_status <> old_status
+       AND NOT (
+           (old_status = 'Запланирован'
+                AND new_status IN ('В процессе', 'Отменён'))
+           OR (old_status = 'В процессе'
+                AND new_status IN ('Завершён', 'Отменён'))
+       ) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'Invalid tour status transition';
+    END IF;
+END//
+DELIMITER ;
