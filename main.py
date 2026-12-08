@@ -1,6 +1,7 @@
 """Легенды Пармы: окна приложения и точка входа."""
 from __future__ import annotations
 
+import ctypes
 import functools
 import json
 import logging
@@ -12,6 +13,10 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, Optional
+
+# Идентификатор приложения для Windows (иконка в панели задач)
+if sys.platform == "win32":
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("LegendsParma.App.1")
 
 from PySide6.QtCore import (
     QDate,
