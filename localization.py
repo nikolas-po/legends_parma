@@ -137,7 +137,7 @@ _ENGLISH = {
     "Вход в систему": "Sign in",
     "Логин": "Username",
     "Пароль": "Password",
-    "Запомнить меня": "Remember me",
+    "Запомнить вход": "Remember sign-in",
     "Войти": "Sign in",
     "Продолжить как гость": "Continue as guest",
     "Нет аккаунта? Зарегистрироваться": "No account? Register",
