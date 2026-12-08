@@ -6,6 +6,34 @@ from services import ROLE_USER, Session
 
 
 class BusinessValidationTests(unittest.TestCase):
+    def test_remember_credentials_stores_password_with_protection(self):
+        with (
+            unittest.mock.patch.object(services, "set_setting") as set_setting,
+            unittest.mock.patch.object(services, "protect_secret", return_value="dpapi:v1:protected") as protect,
+        ):
+            services.remember_credentials("tourist", "Secret123")
+
+        protect.assert_called_once_with("Secret123")
+        self.assertEqual(
+            set_setting.call_args_list,
+            [
+                unittest.mock.call("remember_login", "tourist"),
+                unittest.mock.call("remember_password", "dpapi:v1:protected"),
+            ],
+        )
+
+    def test_remember_credentials_can_be_cleared(self):
+        with unittest.mock.patch.object(services, "delete_setting") as delete_setting:
+            services.remember_credentials(None, None)
+
+        self.assertEqual(
+            delete_setting.call_args_list,
+            [
+                unittest.mock.call("remember_login"),
+                unittest.mock.call("remember_password"),
+            ],
+        )
+
     def test_admin_can_delete_tour_and_audit_it(self):
         admin = Session(1, "admin", "Администратор", "Администратор")
         tour = {
