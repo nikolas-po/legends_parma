@@ -350,6 +350,27 @@ def remember_credentials(login: Optional[str], password: Optional[str]) -> None:
         delete_setting("remember_password")
 
 
+def remembered_user_login() -> Optional[Session]:
+    """Автоматически восстанавливает сессию обычного пользователя по сохранённым credentials."""
+    login, password = remembered_credentials()
+    if not login or not password:
+        return None
+    try:
+        challenge = authenticate(login, password)
+    except DatabaseError:
+        return None
+    except ServiceError:
+        remember_credentials(None, None)
+        return None
+    if challenge.session.role != ROLE_USER or challenge.session.is_guest:
+        remember_credentials(None, None)
+        return None
+    session = challenge.session
+    set_session(session)
+    AuditRepo.log("Вход", "Успех", session.user_id, session.login, "Автоматический вход")
+    return session
+
+
 def _clean(value: Optional[str]) -> str:
     return (value or "").strip()
 

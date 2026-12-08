@@ -464,8 +464,12 @@ class LoginWindow(ThemedWindow):
             return
         mark_invalid(ui.login_in, False)
         mark_invalid(ui.passw_in, False)
+        authenticated_session = dialog.authenticated_session
         if ui.checkBox_remember.isChecked():
-            services.remember_credentials(ui.login_in.text().strip(), ui.passw_in.text())
+            if authenticated_session is not None and authenticated_session.role == ROLE_USER:
+                services.remember_credentials(ui.login_in.text().strip(), ui.passw_in.text())
+            else:
+                services.remember_credentials(None, None)
         else:
             services.remember_credentials(None, None)
         ui.passw_in.clear()
@@ -2980,8 +2984,12 @@ BaseWindow.tab_windows = {
 _login_window: Optional[LoginWindow] = None
 
 
-def show_login() -> LoginWindow:
+def show_login(auto_remembered: bool = True) -> Optional[LoginWindow]:
     global _login_window
+    if auto_remembered and services.remembered_user_login() is not None:
+        window = RouteDirectoryWindow()
+        window.showMaximized()
+        return None
     _login_window = LoginWindow()
     _login_window.show()
     return _login_window
@@ -2998,7 +3006,7 @@ def logout() -> None:
     for widget in QApplication.topLevelWidgets():
         if isinstance(widget, BaseWindow):
             widget.close_silently()
-    show_login()
+    show_login(False)
 
 
 BaseWindow.logout_handler = logout
