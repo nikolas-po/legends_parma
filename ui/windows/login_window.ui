@@ -256,7 +256,7 @@ QMainWindow[theme=&quot;dark&quot;] QCheckBox:disabled { color: #8C857B; }
 </string>
          </property>
          <property name="text">
-          <string>Запомнить меня</string>
+          <string>Запомнить вход</string>
          </property>
         </widget>
        </item>

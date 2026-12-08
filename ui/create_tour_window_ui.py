@@ -3,7 +3,7 @@
 ################################################################################
 ## Form generated from reading UI file 'create_tour_window.ui'
 ##
-## Created by: Qt User Interface Compiler version 6.12.0
+## Created by: Qt User Interface Compiler version 6.9.0
 ##
 ## WARNING! All changes made in this file will be lost when recompiling UI file!
 ################################################################################
@@ -500,11 +500,11 @@ class Ui_MainWindow(object):
         __sortingEnabled = self.listRoutes.isSortingEnabled()
         self.listRoutes.setSortingEnabled(False)
         ___qlistwidgetitem = self.listRoutes.item(0)
-        ___qlistwidgetitem.setText(QCoreApplication.translate("MainWindow", u"\u041c\u0430\u0440\u0448\u0440\u0443\u0442 1", None))
+        ___qlistwidgetitem.setText(QCoreApplication.translate("MainWindow", u"\u041c\u0430\u0440\u0448\u0440\u0443\u0442 1", None));
         ___qlistwidgetitem1 = self.listRoutes.item(1)
-        ___qlistwidgetitem1.setText(QCoreApplication.translate("MainWindow", u"\u041c\u0430\u0440\u0448\u0440\u0443\u0442 2", None))
+        ___qlistwidgetitem1.setText(QCoreApplication.translate("MainWindow", u"\u041c\u0430\u0440\u0448\u0440\u0443\u0442 2", None));
         ___qlistwidgetitem2 = self.listRoutes.item(2)
-        ___qlistwidgetitem2.setText(QCoreApplication.translate("MainWindow", u"\u041c\u0430\u0440\u0448\u0440\u0443\u0442 3", None))
+        ___qlistwidgetitem2.setText(QCoreApplication.translate("MainWindow", u"\u041c\u0430\u0440\u0448\u0440\u0443\u0442 3", None));
         self.listRoutes.setSortingEnabled(__sortingEnabled)
 
         self.section_title_main.setText(QCoreApplication.translate("MainWindow", u"\u041e\u0441\u043d\u043e\u0432\u043d\u0430\u044f \u0438\u043d\u0444\u043e\u0440\u043c\u0430\u0446\u0438\u044f", None))

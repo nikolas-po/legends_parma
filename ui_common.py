@@ -26,6 +26,8 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon,
     QStyle,
     QWidget,
+    QSpacerItem,
+    QSizePolicy,
 )
 
 import api
@@ -540,6 +542,12 @@ class BaseWindow(ThemedWindow):
             language_combo.addItem(tr("English"), "en")
             language_combo.setCurrentIndex(language_combo.findData(current_language()))
             language_combo.currentIndexChanged.connect(self.change_language)
+            header_layout = language_combo.parentWidget().layout()
+            if header_layout is not None:
+                header_layout.insertItem(
+                    header_layout.indexOf(language_combo) + 1,
+                    QSpacerItem(16, 1, QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum),
+                )
         self.ui.logout_btn.clicked.connect(self.on_logout)
         network().changed.connect(self.apply_network)
         self.apply_network(api.is_online())
