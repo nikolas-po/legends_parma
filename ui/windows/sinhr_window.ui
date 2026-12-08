@@ -206,6 +206,13 @@ QMainWindow[theme=&quot;dark&quot;] QLabel#status_lb { background-color: #55794A
         </widget>
        </item>
        <item>
+        <widget class="QComboBox" name="languageCombo">
+         <property name="minimumSize"><size><width>90</width><height>26</height></size></property>
+         <property name="maximumSize"><size><width>100</width><height>28</height></size></property>
+         <property name="styleSheet"><string notr="true">QComboBox#languageCombo { color: #F5F0E8; background-color: #3A3834; border: 1px solid #6B6560; padding: 2px 6px; border-radius: 4px; }</string></property>
+        </widget>
+       </item>
+       <item>
         <widget class="QPushButton" name="logout_btn">
          <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
          <property name="text"><string>Выйти</string></property>

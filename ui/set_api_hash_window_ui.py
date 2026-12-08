@@ -3,7 +3,7 @@
 ################################################################################
 ## Form generated from reading UI file 'set_api_hash_window.ui'
 ##
-## Created by: Qt User Interface Compiler version 6.12.0
+## Created by: Qt User Interface Compiler version 6.9.0
 ##
 ## WARNING! All changes made in this file will be lost when recompiling UI file!
 ################################################################################
@@ -15,10 +15,10 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QFont, QFontDatabase, QGradient, QIcon,
     QImage, QKeySequence, QLinearGradient, QPainter,
     QPalette, QPixmap, QRadialGradient, QTransform)
-from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLabel,
-    QLineEdit, QMainWindow, QPushButton, QSizePolicy,
-    QSpacerItem, QSpinBox, QTabWidget, QVBoxLayout,
-    QWidget)
+from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QHBoxLayout,
+    QLabel, QLineEdit, QMainWindow, QPushButton,
+    QSizePolicy, QSpacerItem, QSpinBox, QTabWidget,
+    QVBoxLayout, QWidget)
 import login_res_rc
 
 class Ui_MainWindow(object):
@@ -61,72 +61,81 @@ class Ui_MainWindow(object):
 "#btn_save_cache:pressed, #btn_check_conn:pressed { background-color: #EDE6D9; }\n"
 "#btn_save_cache:disabled, #btn_check_conn:disabled { background-color: #FFFFFF; color: #A39E94; border: 1px solid #E5DFD4; }\n"
 "#btn_save_cache:focus, #btn_check_conn:focus { border: 1px dashed #4A6741; }\n"
+"#btn_app_log, #btn_app_shortcuts, #btn_app_stats { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; padding: 11px 16px; font-size: 10.5pt; border-radius: 4px; }\n"
+"#btn_app_log:hover, #btn_app_shortcuts:hover, #btn_app_stats:hover { border: 1px solid #4A6741; background-color: #F5F0E8; }\n"
+"#btn_app_log:pressed, #btn_app_shortcuts:pressed, #btn_app_stats:pressed { background-color: #EDE6D9; }\n"
+"#btn_app_log:focus, #btn_app_shortcuts:focus, #btn_app_stats:focus { border: 1px dashed #4A6741; }\n"
 "\n"
-"#btn_save_api { background-color: #4A6741; color: #FFFFFF; border: none; padding: 11px 16px; font-size: 10.5pt; font-weight: 600; border-radius: 4px; }\n"
+"#btn_save_api { backgro"
+                        "und-color: #4A6741; color: #FFFFFF; border: none; padding: 11px 16px; font-size: 10.5pt; font-weight: 600; border-radius: 4px; }\n"
 "#btn_save_api:hover { background-color: #3D5636; }\n"
 "#btn_save_api:pressed { background-color: #334A2E; }\n"
 "#btn_save_api:disabled { background-color: #A8B5A0; }\n"
 "#btn_save_api:focus { border: 1px dashed #4A6741; }\n"
 "\n"
 "QTabWidget::panel { border: none; background-color: #FFFFFF; }\n"
-"QTabBar { background-color: #FFFFFF; border: none; qproperty-drawBase: 0; qproperty-expanding: "
-                        "true; }\n"
+"QTabBar { background-color: #FFFFFF; border: none; qproperty-drawBase: 0; qproperty-expanding: true; }\n"
 "QTabBar::tab { height: 40px; background-color: #FFFFFF; color: #6B6560; font-size: 9pt; font-weight: normal; padding: 0px 30px; border: none; border-bottom: 2px solid transparent; border-top: 1px solid #D4CBBE; text-align: center; }\n"
 "QTabBar::tab:hover { color: #2C2A26; }\n"
 "QTabBar::tab:selected { color: #2C2A26; font-weight: 600; border-bottom: 2px solid #4A6741; }\n"
-"/* \u042f\u0432\u043d\u044b\u0435 \u0446\u0432\u0435\u0442\u0430 \u0442\u0435\u043a\u0441\u0442\u0430: \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u043d\u0435 \u0437\u0430\u0432\u0438\u0441\u0438\u0442 \u043e\u0442 \u0442\u0451\u043c\u043d\u043e\u0439 \u0442\u0435\u043c\u044b \u0441\u0438\u0441\u0442\u0435\u043c\u044b */\n"
+"/* \u042f\u0432\u043d\u044b\u0435 \u0446\u0432\u0435\u0442\u0430 \u0442\u0435\u043a\u0441\u0442\u0430: \u043f"
+                        "\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u043d\u0435 \u0437\u0430\u0432\u0438\u0441\u0438\u0442 \u043e\u0442 \u0442\u0451\u043c\u043d\u043e\u0439 \u0442\u0435\u043c\u044b \u0441\u0438\u0441\u0442\u0435\u043c\u044b */\n"
 "QLabel, QCheckBox, QRadioButton { color: #2C2A26; }\n"
 "QLineEdit, QTextEdit, QTextBrowser, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QDateEdit, QComboBox, QListWidget, QTableWidget { color: #2C2A26; }\n"
-"QComboBox QAbstractItemView, QListView, QCalendarWidget QAbstractItemView { backgrou"
-                        "nd-color: #FFFFFF; color: #2C2A26; selection-background-color: #E8EDE4; selection-color: #2C2A26; }\n"
+"QComboBox QAbstractItemView, QListView, QCalendarWidget QAbstractItemView { background-color: #FFFFFF; color: #2C2A26; selection-background-color: #E8EDE4; selection-color: #2C2A26; }\n"
 "QTextBrowser { background: transparent; border: none; }\n"
 "QToolTip { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; }\n"
-"/* \u0421\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u044f, \u043a\u043e\u0442\u043e\u0440\u044b\u0435 \u043f\u0435\u0440\u0435\u043a\u043b\u044e\u0447\u0430\u0435\u0442 \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0447\u0435\u0440\u0435\u0437 \u0441\u0432\u043e\u0439\u0441\u0442\u0432\u0430 \u0432\u0438\u0434\u0436\u0435\u0442\u043e\u0432 */\n"
+"/* \u0421\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u044f, \u043a\u043e\u0442\u043e\u0440\u044b\u0435 \u043f\u0435\u0440\u0435\u043a\u043b\u044e\u0447\u0430\u0435\u0442 \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u0435 \u0447\u0435\u0440"
+                        "\u0435\u0437 \u0441\u0432\u043e\u0439\u0441\u0442\u0432\u0430 \u0432\u0438\u0434\u0436\u0435\u0442\u043e\u0432 */\n"
 "QLineEdit[error=\"true\"], QTextEdit[error=\"true\"], QPlainTextEdit[error=\"true\"], QComboBox[error=\"true\"], QSpinBox[error=\"true\"], QDoubleSpinBox[error=\"true\"], QDateEdit[error=\"true\"], QListWidget[error=\"true\"] { border: 1px solid #B54A3A; }\n"
 "#status_lb[online=\"true\"] { background-color: #4A6741; border-radius: 3px; }\n"
-"#status_lb[online=\"false\"] { background-color: #B5483A; border"
-                        "-radius: 3px; }\n"
+"#status_lb[online=\"false\"] { background-color: #B5483A; border-radius: 3px; }\n"
 "/* \u041f\u043e\u043b\u043e\u0441\u044b \u043f\u0440\u043e\u043a\u0440\u0443\u0442\u043a\u0438 */\n"
 "QScrollBar:vertical { background: #F5F0E8; width: 12px; margin: 0; border: none; }\n"
 "QScrollBar::handle:vertical { background: #D4CBBE; min-height: 28px; border-radius: 5px; margin: 2px; }\n"
 "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; border: none; background: transparent; }\n"
-"QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }\n"
+"QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { "
+                        "background: transparent; }\n"
 "QScrollBar:horizontal { background: #F5F0E8; height: 12px; margin: 0; border: none; }\n"
 "QScrollBar::handle:horizontal { background: #D4CBBE; min-width: 28px; border-radius: 5px; margin: 2px; }\n"
 "QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; border: none; background: transparent; }\n"
 "QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }\n"
 "/* \u0422\u0451\u043c\u043d\u0430\u044f \u0442\u0435\u043c\u0430 Windows */\n"
-""
-                        "QMainWindow[theme=\"dark\"] #centralwidget { background-color: #1F1D1A; }\n"
+"QMainWindow[theme=\"dark\"] #centralwidget { background-color: #1F1D1A; }\n"
 "QMainWindow[theme=\"dark\"] #headerFrame { background-color: #151412; }\n"
 "QMainWindow[theme=\"dark\"] #headerFrame QLabel { color: #F5F0E8; }\n"
 "QMainWindow[theme=\"dark\"] #logout_btn { color: #F5F0E8; }\n"
 "QMainWindow[theme=\"dark\"] #logout_btn:focus { border: 1px dashed #1F1D1A; }\n"
 "QMainWindow[theme=\"dark\"] #contentFrame { background-color: #1F1D1A; }\n"
-"QMainWindow[theme=\"dark\"] #leftPanel, QMainWindow[theme=\"dark\"] #rightPanel { background-color: #2B2926; border: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] #leftPanel, QMainW"
+                        "indow[theme=\"dark\"] #rightPanel { background-color: #2B2926; border: 1px solid #4A453E; }\n"
 "QMainWindow[theme=\"dark\"] #title_cache, QMainWindow[theme=\"dark\"] #title_api { color: #ECE7DE; }\n"
 "QMainWindow[theme=\"dark\"] #lbl_ttl, QMainWindow[theme=\"dark\"] #lbl_api_key, QMainWindow[theme=\"dark\"] #lbl_osm, QMainWindow[theme=\"dark\"] #lbl_timeout { color: #A8A096; }\n"
 "QMainWindow[theme=\"dark\"] #lbl_stats { color: #A8A096; }\n"
-"QMainWindow[theme=\"dark\"] QLineEdit, QMainWindow[theme=\"dark\"] QSpinBox { borde"
-                        "r: 1px solid #4A453E; background-color: #2B2926; color: #ECE7DE; }\n"
+"QMainWindow[theme=\"dark\"] QLineEdit, QMainWindow[theme=\"dark\"] QSpinBox { border: 1px solid #4A453E; background-color: #2B2926; color: #ECE7DE; }\n"
 "QMainWindow[theme=\"dark\"] QLineEdit:hover, QMainWindow[theme=\"dark\"] QSpinBox:hover { border: 1px solid #5A5348; }\n"
 "QMainWindow[theme=\"dark\"] QLineEdit:focus, QMainWindow[theme=\"dark\"] QSpinBox:focus { border: 1px solid #6E9462; }\n"
 "QMainWindow[theme=\"dark\"] QLineEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QSpinBox[error=\"true\"] { border: 1px solid #D9695A; }\n"
-"QMainWindow[theme=\"dark\"] QLineEdit:disabled, QMainWindow[theme=\"dark\"] QSpinBox:disabled { border: 1px dashed #4A453E; color: #8C857B; background-color: #1F1D1A; }\n"
+"QMainWindow[theme=\"dark\"] QLineEd"
+                        "it:disabled, QMainWindow[theme=\"dark\"] QSpinBox:disabled { border: 1px dashed #4A453E; color: #8C857B; background-color: #1F1D1A; }\n"
 "QMainWindow[theme=\"dark\"] #btn_clear_cache { background-color: #2B2926; color: #E58476; border: 1px solid #D9695A; }\n"
 "QMainWindow[theme=\"dark\"] #btn_clear_cache:hover { background-color: #3D2622; }\n"
 "QMainWindow[theme=\"dark\"] #btn_clear_cache:pressed { background-color: #4A2E29; }\n"
-"QMainWindow[theme=\"dark\"] #btn_clear_cache:disabled { background-color: #2B2926; color: #D4A3"
-                        "9C; border: 1px solid #5A3630; }\n"
+"QMainWindow[theme=\"dark\"] #btn_clear_cache:disabled { background-color: #2B2926; color: #D4A39C; border: 1px solid #5A3630; }\n"
 "QMainWindow[theme=\"dark\"] #btn_clear_cache:focus { border: 1px dashed #6E9462; }\n"
 "QMainWindow[theme=\"dark\"] #btn_save_cache, QMainWindow[theme=\"dark\"] #btn_check_conn { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }\n"
 "QMainWindow[theme=\"dark\"] #btn_save_cache:hover, QMainWindow[theme=\"dark\"] #btn_check_conn:hover { border: 1px solid #6E9462; background-color: #1F1D1A; }\n"
-"QMainWindow[theme=\"dark\"] #btn_save_cache:pressed, QMainWindow[theme=\"dark\"] #btn_check_conn:pressed { background-color: #34312C; }\n"
+"QMainWindow[theme=\"dark\"] #btn_save_cac"
+                        "he:pressed, QMainWindow[theme=\"dark\"] #btn_check_conn:pressed { background-color: #34312C; }\n"
 "QMainWindow[theme=\"dark\"] #btn_save_cache:disabled, QMainWindow[theme=\"dark\"] #btn_check_conn:disabled { background-color: #2B2926; color: #8C857B; border: 1px solid #3A3731; }\n"
 "QMainWindow[theme=\"dark\"] #btn_save_cache:focus, QMainWindow[theme=\"dark\"] #btn_check_conn:focus { border: 1px dashed #6E9462; }\n"
+"QMainWindow[theme=\"dark\"] #btn_app_log, QMainWindow[theme=\"dark\"] #btn_app_shortcuts, QMainWindow[theme=\"dark\"] #btn_app_stats { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }\n"
+"QMainWindow[theme=\"dark\"] #btn_app_log:hover, QMainWindow[theme=\"dark\"] #btn_app_shortcuts:hover, QMainWindow[theme=\"dark\"] #btn_app_stats:hover { border: 1px solid #6E9462; background-color: #1F1D1A; }\n"
+"QMainWindow[theme=\"dark\"] #btn_app_log:pressed, QMainWindow[theme=\"dark\"] #btn_app_shortcuts:pressed, QMainWindow[theme=\"dark\"] #btn_app_stats:pressed { background-color: #34"
+                        "312C; }\n"
+"QMainWindow[theme=\"dark\"] #btn_app_log:focus, QMainWindow[theme=\"dark\"] #btn_app_shortcuts:focus, QMainWindow[theme=\"dark\"] #btn_app_stats:focus { border: 1px dashed #6E9462; }\n"
 "QMainWindow[theme=\"dark\"] #btn_save_api { background-color: #55794A; color: #FFFFFF; }\n"
-"QMainWindow[them"
-                        "e=\"dark\"] #btn_save_api:hover { background-color: #4A6A3F; }\n"
+"QMainWindow[theme=\"dark\"] #btn_save_api:hover { background-color: #4A6A3F; }\n"
 "QMainWindow[theme=\"dark\"] #btn_save_api:pressed { background-color: #3C5733; }\n"
 "QMainWindow[theme=\"dark\"] #btn_save_api:disabled { background-color: #3B4637; }\n"
 "QMainWindow[theme=\"dark\"] #btn_save_api:focus { border: 1px dashed #6E9462; }\n"
@@ -134,14 +143,14 @@ class Ui_MainWindow(object):
 "QMainWindow[theme=\"dark\"] QTabBar { background-color: #2B2926; }\n"
 "QMainWindow[theme=\"dark\"] QTabBar::tab { background-color: #2B2926; color: #A8A096; border-top: 1px solid #4A453E; }\n"
 "QMainWindow[theme=\"dark\"] QTabBar::tab:hover { color: #ECE7DE; }\n"
-"QMainWindow[theme=\"dark\"] QTabBar::tab:selected { color: #ECE7DE; border-bottom: 2px solid #6E9462; }\n"
+"QMainWindow[theme=\"dark\"] QTabBar::tab:selected"
+                        " { color: #ECE7DE; border-bottom: 2px solid #6E9462; }\n"
 "QMainWindow[theme=\"dark\"] QLabel, QMainWindow[theme=\"dark\"] QCheckBox, QMainWindow[theme=\"dark\"] QRadioButton { color: #ECE7DE; }\n"
-"QMainWindow[theme=\"dark\"] QLineEdit, QMainWindow[theme=\"dark\"] QTextEdit, QMainWindow[theme=\"dark\"] QTe"
-                        "xtBrowser, QMainWindow[theme=\"dark\"] QPlainTextEdit, QMainWindow[theme=\"dark\"] QSpinBox, QMainWindow[theme=\"dark\"] QDoubleSpinBox, QMainWindow[theme=\"dark\"] QDateEdit, QMainWindow[theme=\"dark\"] QComboBox, QMainWindow[theme=\"dark\"] QListWidget, QMainWindow[theme=\"dark\"] QTableWidget { color: #ECE7DE; }\n"
+"QMainWindow[theme=\"dark\"] QLineEdit, QMainWindow[theme=\"dark\"] QTextEdit, QMainWindow[theme=\"dark\"] QTextBrowser, QMainWindow[theme=\"dark\"] QPlainTextEdit, QMainWindow[theme=\"dark\"] QSpinBox, QMainWindow[theme=\"dark\"] QDoubleSpinBox, QMainWindow[theme=\"dark\"] QDateEdit, QMainWindow[theme=\"dark\"] QComboBox, QMainWindow[theme=\"dark\"] QListWidget, QMainWindow[theme=\"dark\"] QTableWidget { color: #ECE7DE; }\n"
 "QMainWindow[theme=\"dark\"] QComboBox QAbstractItemView, QMainWindow[theme=\"dark\"] QListView, QMainWindow[theme=\"dark\"] QCalendarWidget QAbstractItemView { background-color: #2B2926; color: #ECE7DE; selection-background-color: #34402F; selection-color: #ECE7DE; }\n"
 "QMainWindow[theme=\"dark\"] QToolTip { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }\n"
-"QMainWindow[theme=\"dark\"] QLineEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QTextEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QPlainTextEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QComboBox[error=\"true\"], QMainWindow[theme=\"dark\"] QSpinBox[error=\"true\"], QMainWindow[theme=\"dark\"] QDoubleSpi"
-                        "nBox[error=\"true\"], QMainWindow[theme=\"dark\"] QDateEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QListWidget[error=\"true\"] { border: 1px solid #D9695A; }\n"
+"QMainWind"
+                        "ow[theme=\"dark\"] QLineEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QTextEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QPlainTextEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QComboBox[error=\"true\"], QMainWindow[theme=\"dark\"] QSpinBox[error=\"true\"], QMainWindow[theme=\"dark\"] QDoubleSpinBox[error=\"true\"], QMainWindow[theme=\"dark\"] QDateEdit[error=\"true\"], QMainWindow[theme=\"dark\"] QListWidget[error=\"true\"] { border: 1px solid #D9695A; }\n"
 "QMainWindow[theme=\"dark\"] #status_lb[online=\"true\"] { background-color: #55794A; }\n"
 "QMainWindow[theme=\"dark\"] #status_lb[online=\"false\"] { background-color: #C55A4A; }\n"
 "QMainWindow[theme=\"dark\"] QScrollBar:vertical { background: #1F1D1A; }\n"
@@ -211,6 +220,14 @@ class Ui_MainWindow(object):
 "")
 
         self.horizontalLayout.addWidget(self.role_lb)
+
+        self.languageCombo = QComboBox(self.headerFrame)
+        self.languageCombo.setObjectName(u"languageCombo")
+        self.languageCombo.setMinimumSize(QSize(90, 26))
+        self.languageCombo.setMaximumSize(QSize(100, 28))
+        self.languageCombo.setStyleSheet(u"QComboBox#languageCombo { color: #F5F0E8; background-color: #3A3834; border: 1px solid #6B6560; padding: 2px 6px; border-radius: 4px; }")
+
+        self.horizontalLayout.addWidget(self.languageCombo)
 
         self.logout_btn = QPushButton(self.headerFrame)
         self.logout_btn.setObjectName(u"logout_btn")
@@ -312,6 +329,24 @@ class Ui_MainWindow(object):
 
         self.leftLayout.addWidget(self.btn_save_cache)
 
+        self.btn_app_log = QPushButton(self.leftPanel)
+        self.btn_app_log.setObjectName(u"btn_app_log")
+        self.btn_app_log.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+
+        self.leftLayout.addWidget(self.btn_app_log)
+
+        self.btn_app_shortcuts = QPushButton(self.leftPanel)
+        self.btn_app_shortcuts.setObjectName(u"btn_app_shortcuts")
+        self.btn_app_shortcuts.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+
+        self.leftLayout.addWidget(self.btn_app_shortcuts)
+
+        self.btn_app_stats = QPushButton(self.leftPanel)
+        self.btn_app_stats.setObjectName(u"btn_app_stats")
+        self.btn_app_stats.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
+
+        self.leftLayout.addWidget(self.btn_app_stats)
+
 
         self.mainLayout.addWidget(self.leftPanel)
 
@@ -375,6 +410,18 @@ class Ui_MainWindow(object):
         self.input_timeout.setValue(10)
 
         self.timeoutLayout.addWidget(self.input_timeout)
+
+        self.lbl_retries = QLabel(self.rightPanel)
+        self.lbl_retries.setObjectName(u"lbl_retries")
+
+        self.timeoutLayout.addWidget(self.lbl_retries)
+
+        self.input_retries = QSpinBox(self.rightPanel)
+        self.input_retries.setObjectName(u"input_retries")
+        self.input_retries.setMaximum(5)
+        self.input_retries.setValue(0)
+
+        self.timeoutLayout.addWidget(self.input_retries)
 
 
         self.rightLayout.addLayout(self.timeoutLayout)
@@ -480,10 +527,15 @@ class Ui_MainWindow(object):
         self.statsValue.setText(QCoreApplication.translate("MainWindow", u"\u0417\u0430\u043f\u0438\u0441\u0435\u0439: \u2014 \u00b7 \u0420\u0430\u0437\u043c\u0435\u0440: \u2014", None))
         self.btn_clear_cache.setText(QCoreApplication.translate("MainWindow", u"\u041e\u0447\u0438\u0441\u0442\u0438\u0442\u044c \u043a\u0435\u0448", None))
         self.btn_save_cache.setText(QCoreApplication.translate("MainWindow", u"\u0421\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c", None))
+        self.btn_app_log.setText(QCoreApplication.translate("MainWindow", u"\u041f\u0440\u043e\u0441\u043c\u043e\u0442\u0440 \u0436\u0443\u0440\u043d\u0430\u043b\u0430 \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u044f", None))
+        self.btn_app_shortcuts.setText(QCoreApplication.translate("MainWindow", u"\u041d\u0430\u0441\u0442\u0440\u043e\u0438\u0442\u044c \u0433\u043e\u0440\u044f\u0447\u0438\u0435 \u043a\u043b\u0430\u0432\u0438\u0448\u0438", None))
+        self.btn_app_stats.setText(QCoreApplication.translate("MainWindow", u"\u0421\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043a\u0430 \u043f\u0440\u0438\u043b\u043e\u0436\u0435\u043d\u0438\u044f", None))
         self.title_api.setText(QCoreApplication.translate("MainWindow", u"\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438 API", None))
         self.lbl_api_key.setText(QCoreApplication.translate("MainWindow", u"\u041a\u043b\u044e\u0447 OpenWeather (\u043c\u0430\u0441\u043a\u0430)", None))
         self.lbl_osm.setText(QCoreApplication.translate("MainWindow", u"Endpoint OSM / Overpass", None))
         self.lbl_timeout.setText(QCoreApplication.translate("MainWindow", u"\u0422\u0430\u0439\u043c\u0430\u0443\u0442, \u0441", None))
+        self.lbl_retries.setText(QCoreApplication.translate("MainWindow", u"\u041f\u043e\u0432\u0442\u043e\u0440\u044b \u043f\u0440\u0438 \u0441\u0435\u0442\u0435\u0432\u044b\u0445 \u043e\u0448\u0438\u0431\u043a\u0430\u0445", None))
+        self.input_retries.setSuffix(QCoreApplication.translate("MainWindow", u" \u043f\u043e\u0432\u0442.", None))
         self.btn_check_conn.setText(QCoreApplication.translate("MainWindow", u"\u041f\u0440\u043e\u0432\u0435\u0440\u0438\u0442\u044c \u0441\u043e\u0435\u0434\u0438\u043d\u0435\u043d\u0438\u0435", None))
         self.btn_save_api.setText(QCoreApplication.translate("MainWindow", u"\u0421\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u044c", None))
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_8), QCoreApplication.translate("MainWindow", u"\u041a\u0430\u0442\u0430\u043b\u043e\u0433 \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u043e\u0432", None))

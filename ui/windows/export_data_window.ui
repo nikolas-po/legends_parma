@@ -324,6 +324,22 @@ QMainWindow[theme=&quot;dark&quot;] QLabel#status_lb { background-color: #55794A
              <item><property name="text"><string>JSON</string></property></item>
             </widget>
            </item>
+           <item><widget class="QLabel" name="lbl_csv_encoding"><property name="text"><string>Кодировка CSV</string></property></widget></item>
+           <item>
+            <widget class="QComboBox" name="csvEncoding">
+             <item><property name="text"><string>UTF-8 с BOM</string></property></item>
+             <item><property name="text"><string>UTF-8</string></property></item>
+             <item><property name="text"><string>Windows-1251</string></property></item>
+            </widget>
+           </item>
+           <item><widget class="QLabel" name="lbl_csv_delimiter"><property name="text"><string>Разделитель CSV</string></property></widget></item>
+           <item>
+            <widget class="QComboBox" name="csvDelimiter">
+             <item><property name="text"><string>Точка с запятой</string></property></item>
+             <item><property name="text"><string>Запятая</string></property></item>
+             <item><property name="text"><string>Табуляция</string></property></item>
+            </widget>
+           </item>
           </layout>
          </item>
          <item>
@@ -378,6 +394,11 @@ QMainWindow[theme=&quot;dark&quot;] QLabel#status_lb { background-color: #55794A
              </layout>
             </widget>
            </item>
+           <item>
+            <widget class="QCheckBox" name="selectedRoutesOnly">
+             <property name="text"><string>Экспортировать только выбранные маршруты</string></property>
+            </widget>
+           </item>
           </layout>
          </item>
          <item>
@@ -407,6 +428,14 @@ QMainWindow[theme=&quot;dark&quot;] QLabel#status_lb { background-color: #55794A
            <property name="sizePolicy"><sizepolicy hsizetype="Maximum" vsizetype="Fixed"><horstretch>0</horstretch><verstretch>0</verstretch></sizepolicy></property>
            <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
            <property name="text"><string>Экспортировать</string></property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QProgressBar" name="progressExport">
+           <property name="visible"><bool>false</bool></property>
+           <property name="minimum"><number>0</number></property>
+           <property name="maximum"><number>0</number></property>
+           <property name="format"><string>Выполняется экспорт…</string></property>
           </widget>
          </item>
          <item>

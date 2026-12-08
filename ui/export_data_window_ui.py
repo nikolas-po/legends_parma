@@ -3,7 +3,7 @@
 ################################################################################
 ## Form generated from reading UI file 'export_data_window.ui'
 ##
-## Created by: Qt User Interface Compiler version 6.12.0
+## Created by: Qt User Interface Compiler version 6.9.0
 ##
 ## WARNING! All changes made in this file will be lost when recompiling UI file!
 ################################################################################
@@ -17,8 +17,8 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QPalette, QPixmap, QRadialGradient, QTransform)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame,
     QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QPushButton, QSizePolicy, QSpacerItem,
-    QTabWidget, QVBoxLayout, QWidget)
+    QMainWindow, QProgressBar, QPushButton, QSizePolicy,
+    QSpacerItem, QTabWidget, QVBoxLayout, QWidget)
 import login_res_rc
 
 class Ui_MainWindow(object):
@@ -346,6 +346,32 @@ class Ui_MainWindow(object):
 
         self.formatLayout.addWidget(self.comboFormat)
 
+        self.lbl_csv_encoding = QLabel(self.formCard)
+        self.lbl_csv_encoding.setObjectName(u"lbl_csv_encoding")
+
+        self.formatLayout.addWidget(self.lbl_csv_encoding)
+
+        self.csvEncoding = QComboBox(self.formCard)
+        self.csvEncoding.addItem("")
+        self.csvEncoding.addItem("")
+        self.csvEncoding.addItem("")
+        self.csvEncoding.setObjectName(u"csvEncoding")
+
+        self.formatLayout.addWidget(self.csvEncoding)
+
+        self.lbl_csv_delimiter = QLabel(self.formCard)
+        self.lbl_csv_delimiter.setObjectName(u"lbl_csv_delimiter")
+
+        self.formatLayout.addWidget(self.lbl_csv_delimiter)
+
+        self.csvDelimiter = QComboBox(self.formCard)
+        self.csvDelimiter.addItem("")
+        self.csvDelimiter.addItem("")
+        self.csvDelimiter.addItem("")
+        self.csvDelimiter.setObjectName(u"csvDelimiter")
+
+        self.formatLayout.addWidget(self.csvDelimiter)
+
 
         self.formLayout.addLayout(self.formatLayout)
 
@@ -403,6 +429,11 @@ class Ui_MainWindow(object):
 
         self.columnsLayout.addWidget(self.columnsFrame)
 
+        self.selectedRoutesOnly = QCheckBox(self.formCard)
+        self.selectedRoutesOnly.setObjectName(u"selectedRoutesOnly")
+
+        self.columnsLayout.addWidget(self.selectedRoutesOnly)
+
 
         self.formLayout.addLayout(self.columnsLayout)
 
@@ -444,6 +475,14 @@ class Ui_MainWindow(object):
         self.btn_export.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
         self.formLayout.addWidget(self.btn_export)
+
+        self.progressExport = QProgressBar(self.formCard)
+        self.progressExport.setObjectName(u"progressExport")
+        self.progressExport.setVisible(False)
+        self.progressExport.setMinimum(0)
+        self.progressExport.setMaximum(0)
+
+        self.formLayout.addWidget(self.progressExport)
 
         self.successBanner = QFrame(self.formCard)
         self.successBanner.setObjectName(u"successBanner")
@@ -557,6 +596,16 @@ class Ui_MainWindow(object):
         self.comboFormat.setItemText(1, QCoreApplication.translate("MainWindow", u"Excel", None))
         self.comboFormat.setItemText(2, QCoreApplication.translate("MainWindow", u"JSON", None))
 
+        self.lbl_csv_encoding.setText(QCoreApplication.translate("MainWindow", u"\u041a\u043e\u0434\u0438\u0440\u043e\u0432\u043a\u0430 CSV", None))
+        self.csvEncoding.setItemText(0, QCoreApplication.translate("MainWindow", u"UTF-8 \u0441 BOM", None))
+        self.csvEncoding.setItemText(1, QCoreApplication.translate("MainWindow", u"UTF-8", None))
+        self.csvEncoding.setItemText(2, QCoreApplication.translate("MainWindow", u"Windows-1251", None))
+
+        self.lbl_csv_delimiter.setText(QCoreApplication.translate("MainWindow", u"\u0420\u0430\u0437\u0434\u0435\u043b\u0438\u0442\u0435\u043b\u044c CSV", None))
+        self.csvDelimiter.setItemText(0, QCoreApplication.translate("MainWindow", u"\u0422\u043e\u0447\u043a\u0430 \u0441 \u0437\u0430\u043f\u044f\u0442\u043e\u0439", None))
+        self.csvDelimiter.setItemText(1, QCoreApplication.translate("MainWindow", u"\u0417\u0430\u043f\u044f\u0442\u0430\u044f", None))
+        self.csvDelimiter.setItemText(2, QCoreApplication.translate("MainWindow", u"\u0422\u0430\u0431\u0443\u043b\u044f\u0446\u0438\u044f", None))
+
         self.lbl_columns.setText(QCoreApplication.translate("MainWindow", u"\u041a\u043e\u043b\u043e\u043d\u043a\u0438", None))
         self.chkCol1.setText(QCoreApplication.translate("MainWindow", u"\u041d\u0430\u0437\u0432\u0430\u043d\u0438\u0435", None))
         self.chkCol2.setText(QCoreApplication.translate("MainWindow", u"\u0422\u0438\u043f", None))
@@ -564,10 +613,12 @@ class Ui_MainWindow(object):
         self.chkCol4.setText(QCoreApplication.translate("MainWindow", u"\u0412\u0440\u0435\u043c\u044f", None))
         self.chkCol5.setText(QCoreApplication.translate("MainWindow", u"\u0420\u0435\u0433\u0438\u043e\u043d", None))
         self.chkCol6.setText(QCoreApplication.translate("MainWindow", u"\u0420\u0435\u0439\u0442\u0438\u043d\u0433", None))
+        self.selectedRoutesOnly.setText(QCoreApplication.translate("MainWindow", u"\u042d\u043a\u0441\u043f\u043e\u0440\u0442\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0442\u043e\u043b\u044c\u043a\u043e \u0432\u044b\u0431\u0440\u0430\u043d\u043d\u044b\u0435 \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u044b", None))
         self.lbl_path.setText(QCoreApplication.translate("MainWindow", u"\u041f\u0443\u0442\u044c \u043a \u0444\u0430\u0439\u043b\u0443", None))
         self.inputPath.setPlaceholderText(QCoreApplication.translate("MainWindow", u"\u0423\u043a\u0430\u0436\u0438\u0442\u0435 \u043f\u0443\u0442\u044c \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0438\u044f...", None))
         self.btn_browse.setText(QCoreApplication.translate("MainWindow", u"\u041e\u0431\u0437\u043e\u0440...", None))
         self.btn_export.setText(QCoreApplication.translate("MainWindow", u"\u042d\u043a\u0441\u043f\u043e\u0440\u0442\u0438\u0440\u043e\u0432\u0430\u0442\u044c", None))
+        self.progressExport.setFormat(QCoreApplication.translate("MainWindow", u"\u0412\u044b\u043f\u043e\u043b\u043d\u044f\u0435\u0442\u0441\u044f \u044d\u043a\u0441\u043f\u043e\u0440\u0442\u2026", None))
         self.lbl_success.setText(QCoreApplication.translate("MainWindow", u"\u042d\u043a\u0441\u043f\u043e\u0440\u0442 \u0443\u0441\u043f\u0435\u0448\u043d\u043e \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043d", None))
         self.lbl_error.setText(QCoreApplication.translate("MainWindow", u"\u041e\u0448\u0438\u0431\u043a\u0430 \u0434\u043e\u0441\u0442\u0443\u043f\u0430 \u0438\u043b\u0438 \u043d\u0435\u0442 \u043c\u0435\u0441\u0442\u0430 \u043d\u0430 \u0434\u0438\u0441\u043a\u0435", None))
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_8), QCoreApplication.translate("MainWindow", u"\u041a\u0430\u0442\u0430\u043b\u043e\u0433 \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u043e\u0432", None))

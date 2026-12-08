@@ -66,6 +66,9 @@ QRadioButton::indicator:checked { border: 4px solid #4A6741; border-radius: 8px;
 #btn_reset:pressed { background-color: #EDE6D9; border: 1px solid #3D5636; }
 #btn_reset:disabled { background-color: #FFFFFF; color: #A39E94; border: 1px solid #E5DFD4; }
 #btn_reset:focus { border: 1px dashed #4A6741; }
+#btn_previous_page, #btn_next_page { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; padding: 3px 9px; font-size: 9pt; border-radius: 4px; }
+#btn_previous_page:hover, #btn_next_page:hover { background-color: #F5F0E8; border: 1px solid #4A6741; }
+#btn_previous_page:disabled, #btn_next_page:disabled { background-color: #FFFFFF; color: #A39E94; border: 1px solid #E5DFD4; }
 #chk_deleted { spacing: 6px; font-size: 9pt; color: #6B6560; }
 #chk_deleted::indicator { width: 15px; height: 15px; border-radius: 3px; border: 1px solid #D4CBBE; background-color: #FFFFFF; }
 #chk_deleted::indicator:hover { border: 1px solid #B8AE9E; }
@@ -164,6 +167,9 @@ QMainWindow[theme=&quot;dark&quot;] #btn_reset:hover { background-color: #1F1D1A
 QMainWindow[theme=&quot;dark&quot;] #btn_reset:pressed { background-color: #34312C; border: 1px solid #7BA56E; }
 QMainWindow[theme=&quot;dark&quot;] #btn_reset:disabled { background-color: #2B2926; color: #8C857B; border: 1px solid #3A3731; }
 QMainWindow[theme=&quot;dark&quot;] #btn_reset:focus { border: 1px dashed #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] #btn_previous_page, QMainWindow[theme=&quot;dark&quot;] #btn_next_page { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] #btn_previous_page:hover, QMainWindow[theme=&quot;dark&quot;] #btn_next_page:hover { background-color: #1F1D1A; border: 1px solid #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] #btn_previous_page:disabled, QMainWindow[theme=&quot;dark&quot;] #btn_next_page:disabled { background-color: #2B2926; color: #8C857B; border: 1px solid #3A3731; }
 QMainWindow[theme=&quot;dark&quot;] #chk_deleted { color: #A8A096; }
 QMainWindow[theme=&quot;dark&quot;] #chk_deleted::indicator { border: 1px solid #4A453E; background-color: #2B2926; }
 QMainWindow[theme=&quot;dark&quot;] #chk_deleted::indicator:hover { border: 1px solid #5A5348; }
@@ -274,6 +280,13 @@ QMainWindow[theme=&quot;dark&quot;] QLabel#status_lb { background-color: #55794A
          <property name="styleSheet"><string notr="true">font-size: 9pt; margin-right: 15px;
 </string></property>
          <property name="text"><string>Администратор</string></property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QComboBox" name="languageCombo">
+         <property name="minimumSize"><size><width>90</width><height>26</height></size></property>
+         <property name="maximumSize"><size><width>100</width><height>28</height></size></property>
+         <property name="styleSheet"><string notr="true">QComboBox#languageCombo { color: #F5F0E8; background-color: #3A3834; border: 1px solid #6B6560; padding: 2px 6px; border-radius: 4px; }</string></property>
         </widget>
        </item>
        <item>
@@ -422,6 +435,23 @@ QMainWindow[theme=&quot;dark&quot;] QLabel#status_lb { background-color: #55794A
                 <column><property name="text"><string>Регион</string></property></column>
                 <column><property name="text"><string>Рейтинг</string></property></column>
                </widget>
+              </item>
+              <item>
+               <layout class="QHBoxLayout" name="pageControlsLayout">
+                <item><spacer name="pageControlsSpacer"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint" stdset="0"><size><width>40</width><height>20</height></size></property></spacer></item>
+                <item>
+                 <widget class="QPushButton" name="btn_previous_page">
+                  <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+                  <property name="text"><string>‹ Назад</string></property>
+                 </widget>
+                </item>
+                <item>
+                 <widget class="QPushButton" name="btn_next_page">
+                  <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+                  <property name="text"><string>Далее ›</string></property>
+                 </widget>
+                </item>
+               </layout>
               </item>
              </layout>
             </widget>

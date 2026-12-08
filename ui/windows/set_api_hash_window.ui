@@ -47,6 +47,10 @@ QLineEdit:disabled, QSpinBox:disabled { border: 1px dashed #D4CBBE; color: #A39E
 #btn_save_cache:pressed, #btn_check_conn:pressed { background-color: #EDE6D9; }
 #btn_save_cache:disabled, #btn_check_conn:disabled { background-color: #FFFFFF; color: #A39E94; border: 1px solid #E5DFD4; }
 #btn_save_cache:focus, #btn_check_conn:focus { border: 1px dashed #4A6741; }
+#btn_app_log, #btn_app_shortcuts, #btn_app_stats { background-color: #FFFFFF; color: #2C2A26; border: 1px solid #D4CBBE; padding: 11px 16px; font-size: 10.5pt; border-radius: 4px; }
+#btn_app_log:hover, #btn_app_shortcuts:hover, #btn_app_stats:hover { border: 1px solid #4A6741; background-color: #F5F0E8; }
+#btn_app_log:pressed, #btn_app_shortcuts:pressed, #btn_app_stats:pressed { background-color: #EDE6D9; }
+#btn_app_log:focus, #btn_app_shortcuts:focus, #btn_app_stats:focus { border: 1px dashed #4A6741; }
 
 #btn_save_api { background-color: #4A6741; color: #FFFFFF; border: none; padding: 11px 16px; font-size: 10.5pt; font-weight: 600; border-radius: 4px; }
 #btn_save_api:hover { background-color: #3D5636; }
@@ -104,6 +108,10 @@ QMainWindow[theme=&quot;dark&quot;] #btn_save_cache:hover, QMainWindow[theme=&qu
 QMainWindow[theme=&quot;dark&quot;] #btn_save_cache:pressed, QMainWindow[theme=&quot;dark&quot;] #btn_check_conn:pressed { background-color: #34312C; }
 QMainWindow[theme=&quot;dark&quot;] #btn_save_cache:disabled, QMainWindow[theme=&quot;dark&quot;] #btn_check_conn:disabled { background-color: #2B2926; color: #8C857B; border: 1px solid #3A3731; }
 QMainWindow[theme=&quot;dark&quot;] #btn_save_cache:focus, QMainWindow[theme=&quot;dark&quot;] #btn_check_conn:focus { border: 1px dashed #6E9462; }
+QMainWindow[theme=&quot;dark&quot;] #btn_app_log, QMainWindow[theme=&quot;dark&quot;] #btn_app_shortcuts, QMainWindow[theme=&quot;dark&quot;] #btn_app_stats { background-color: #2B2926; color: #ECE7DE; border: 1px solid #4A453E; }
+QMainWindow[theme=&quot;dark&quot;] #btn_app_log:hover, QMainWindow[theme=&quot;dark&quot;] #btn_app_shortcuts:hover, QMainWindow[theme=&quot;dark&quot;] #btn_app_stats:hover { border: 1px solid #6E9462; background-color: #1F1D1A; }
+QMainWindow[theme=&quot;dark&quot;] #btn_app_log:pressed, QMainWindow[theme=&quot;dark&quot;] #btn_app_shortcuts:pressed, QMainWindow[theme=&quot;dark&quot;] #btn_app_stats:pressed { background-color: #34312C; }
+QMainWindow[theme=&quot;dark&quot;] #btn_app_log:focus, QMainWindow[theme=&quot;dark&quot;] #btn_app_shortcuts:focus, QMainWindow[theme=&quot;dark&quot;] #btn_app_stats:focus { border: 1px dashed #6E9462; }
 QMainWindow[theme=&quot;dark&quot;] #btn_save_api { background-color: #55794A; color: #FFFFFF; }
 QMainWindow[theme=&quot;dark&quot;] #btn_save_api:hover { background-color: #4A6A3F; }
 QMainWindow[theme=&quot;dark&quot;] #btn_save_api:pressed { background-color: #3C5733; }
@@ -197,6 +205,13 @@ QMainWindow[theme=&quot;dark&quot;] QLabel#status_lb { background-color: #55794A
         </widget>
        </item>
        <item>
+        <widget class="QComboBox" name="languageCombo">
+         <property name="minimumSize"><size><width>90</width><height>26</height></size></property>
+         <property name="maximumSize"><size><width>100</width><height>28</height></size></property>
+         <property name="styleSheet"><string notr="true">QComboBox#languageCombo { color: #F5F0E8; background-color: #3A3834; border: 1px solid #6B6560; padding: 2px 6px; border-radius: 4px; }</string></property>
+        </widget>
+       </item>
+       <item>
         <widget class="QPushButton" name="logout_btn">
          <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
          <property name="text"><string>Выйти</string></property>
@@ -282,6 +297,24 @@ QMainWindow[theme=&quot;dark&quot;] QLabel#lbl_form_title { color: #ECE7DE; }
               <property name="text"><string>Сохранить</string></property>
              </widget>
             </item>
+            <item>
+             <widget class="QPushButton" name="btn_app_log">
+              <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+              <property name="text"><string>Просмотр журнала приложения</string></property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="btn_app_shortcuts">
+              <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+              <property name="text"><string>Настроить горячие клавиши</string></property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QPushButton" name="btn_app_stats">
+              <property name="cursor"><cursorShape>PointingHandCursor</cursorShape></property>
+              <property name="text"><string>Статистика приложения</string></property>
+             </widget>
+            </item>
            </layout>
           </widget>
          </item>
@@ -325,6 +358,14 @@ QMainWindow[theme=&quot;dark&quot;] QLabel#lbl_form_title { color: #ECE7DE; }
                <widget class="QSpinBox" name="input_timeout">
                 <property name="maximum"><number>999</number></property>
                 <property name="value"><number>10</number></property>
+               </widget>
+              </item>
+              <item><widget class="QLabel" name="lbl_retries"><property name="text"><string>Повторы при сетевых ошибках</string></property></widget></item>
+              <item>
+               <widget class="QSpinBox" name="input_retries">
+                <property name="maximum"><number>5</number></property>
+                <property name="value"><number>0</number></property>
+                <property name="suffix"><string> повт.</string></property>
                </widget>
               </item>
              </layout>

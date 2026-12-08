@@ -3,7 +3,7 @@
 ################################################################################
 ## Form generated from reading UI file 'import_data_window.ui'
 ##
-## Created by: Qt User Interface Compiler version 6.12.0
+## Created by: Qt User Interface Compiler version 6.9.0
 ##
 ## WARNING! All changes made in this file will be lost when recompiling UI file!
 ################################################################################
@@ -17,8 +17,9 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QPalette, QPixmap, QRadialGradient, QTransform)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFrame,
     QHBoxLayout, QHeaderView, QLabel, QMainWindow,
-    QPushButton, QSizePolicy, QSpacerItem, QTabWidget,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+    QProgressBar, QPushButton, QSizePolicy, QSpacerItem,
+    QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QWidget)
 import login_res_rc
 
 class Ui_MainWindow(object):
@@ -219,6 +220,14 @@ class Ui_MainWindow(object):
 
         self.horizontalLayout.addWidget(self.role_lb)
 
+        self.languageCombo = QComboBox(self.headerFrame)
+        self.languageCombo.setObjectName(u"languageCombo")
+        self.languageCombo.setMinimumSize(QSize(90, 26))
+        self.languageCombo.setMaximumSize(QSize(100, 28))
+        self.languageCombo.setStyleSheet(u"QComboBox#languageCombo { color: #F5F0E8; background-color: #3A3834; border: 1px solid #6B6560; padding: 2px 6px; border-radius: 4px; }")
+
+        self.horizontalLayout.addWidget(self.languageCombo)
+
         self.logout_btn = QPushButton(self.headerFrame)
         self.logout_btn.setObjectName(u"logout_btn")
         self.logout_btn.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
@@ -345,6 +354,14 @@ class Ui_MainWindow(object):
         self.btn_import.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
 
         self.formLayout.addWidget(self.btn_import)
+
+        self.progressImport = QProgressBar(self.formCard)
+        self.progressImport.setObjectName(u"progressImport")
+        self.progressImport.setVisible(False)
+        self.progressImport.setMinimum(0)
+        self.progressImport.setMaximum(0)
+
+        self.formLayout.addWidget(self.progressImport)
 
         self.successBanner = QFrame(self.formCard)
         self.successBanner.setObjectName(u"successBanner")
@@ -473,14 +490,15 @@ class Ui_MainWindow(object):
         self.comboType.setItemText(3, QCoreApplication.translate("MainWindow", u"\u0417\u0430\u043f\u043e\u0432\u0435\u0434\u043d\u0438\u043a\u0438", None))
 
         self.btn_import.setText(QCoreApplication.translate("MainWindow", u"\u0418\u043c\u043f\u043e\u0440\u0442\u0438\u0440\u043e\u0432\u0430\u0442\u044c", None))
+        self.progressImport.setFormat(QCoreApplication.translate("MainWindow", u"\u0412\u044b\u043f\u043e\u043b\u043d\u044f\u0435\u0442\u0441\u044f\u2026", None))
         self.lbl_success.setText(QCoreApplication.translate("MainWindow", u"\u0414\u043e\u0431\u0430\u0432\u043b\u0435\u043d\u043e 10 \u00b7 \u043e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u043e 2 \u00b7 \u043f\u0440\u043e\u043f\u0443\u0449\u0435\u043d\u043e 0", None))
         self.lbl_error.setText(QCoreApplication.translate("MainWindow", u"\u0421\u0442\u0440\u043e\u043a\u0430 5, \u043f\u043e\u043b\u0435 \"\u041d\u0430\u0437\u0432\u0430\u043d\u0438\u0435\": \u043d\u0435 \u043c\u043e\u0436\u0435\u0442 \u0431\u044b\u0442\u044c \u043f\u0443\u0441\u0442\u044b\u043c", None))
         ___qtablewidgetitem = self.errorTable.horizontalHeaderItem(0)
-        ___qtablewidgetitem.setText(QCoreApplication.translate("MainWindow", u"\u0421\u0442\u0440\u043e\u043a\u0430", None))
+        ___qtablewidgetitem.setText(QCoreApplication.translate("MainWindow", u"\u0421\u0442\u0440\u043e\u043a\u0430", None));
         ___qtablewidgetitem1 = self.errorTable.horizontalHeaderItem(1)
-        ___qtablewidgetitem1.setText(QCoreApplication.translate("MainWindow", u"\u041f\u043e\u043b\u0435", None))
+        ___qtablewidgetitem1.setText(QCoreApplication.translate("MainWindow", u"\u041f\u043e\u043b\u0435", None));
         ___qtablewidgetitem2 = self.errorTable.horizontalHeaderItem(2)
-        ___qtablewidgetitem2.setText(QCoreApplication.translate("MainWindow", u"\u041f\u0440\u0438\u0447\u0438\u043d\u0430", None))
+        ___qtablewidgetitem2.setText(QCoreApplication.translate("MainWindow", u"\u041f\u0440\u0438\u0447\u0438\u043d\u0430", None));
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_8), QCoreApplication.translate("MainWindow", u"\u041a\u0430\u0442\u0430\u043b\u043e\u0433 \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u043e\u0432", None))
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_9), QCoreApplication.translate("MainWindow", u"\u0422\u0443\u0440\u044b", None))
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_10), QCoreApplication.translate("MainWindow", u"\u0418\u043c\u043f\u043e\u0440\u0442 \u0438 \u044d\u043a\u0441\u043f\u043e\u0440\u0442", None))
