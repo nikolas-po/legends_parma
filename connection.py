@@ -652,9 +652,34 @@ class AdminStatsRepo:
                 "(SELECT COUNT(*) FROM route WHERE is_deleted = 0) AS routes, "
                 "(SELECT COUNT(*) FROM tour) AS tours, "
                 "(SELECT COUNT(*) FROM user_account) AS users, "
-                "(SELECT COUNT(*) FROM audit_log WHERE action = 'Импорт данных') AS imports"
+                "(SELECT COUNT(*) FROM audit_log WHERE action = 'Импорт данных') AS imports, "
+                "(SELECT COUNT(*) FROM review) AS reviews, "
+                "(SELECT COUNT(*) FROM audit_log WHERE result = 'Ошибка') AS errors"
             )
             return dict(cur.fetchone())
+
+    @staticmethod
+    def routes_by_type() -> list[tuple[str, int]]:
+        """Распределение маршрутов по типам (для круговой диаграммы)."""
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT route_type, COUNT(*) AS cnt "
+                "FROM route WHERE is_deleted = 0 "
+                "GROUP BY route_type ORDER BY cnt DESC"
+            )
+            return [(row["route_type"], row["cnt"]) for row in cur.fetchall()]
+
+    @staticmethod
+    def tours_by_status() -> list[tuple[str, int]]:
+        """Распределение туров по статусам (для круговой диаграммы)."""
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT ts.name, COUNT(t.id) AS cnt "
+                "FROM tour_status ts "
+                "LEFT JOIN tour t ON t.tour_status_id = ts.id "
+                "GROUP BY ts.id, ts.name ORDER BY cnt DESC"
+            )
+            return [(row["name"], row["cnt"]) for row in cur.fetchall()]
 
 
 _ROUTE_SELECT = (

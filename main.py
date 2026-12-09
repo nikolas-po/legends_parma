@@ -6,7 +6,10 @@ import functools
 import json
 import logging
 import math
+import os
 import re
+import shutil
+import subprocess
 import sys
 import traceback
 from datetime import datetime
@@ -34,6 +37,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtCharts import (
     QAbstractBarSeries, QBarCategoryAxis, QBarSet, QBarSeries, QChart, QChartView, QValueAxis,
+    QPieSeries, QPieSlice,
 )
 from PySide6.QtGui import (
     QColor, QIcon, QImage, QKeySequence, QMouseEvent, QPainter, QPalette, QPen, QPixmap,
@@ -45,11 +49,15 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFileDialog,
+    QFrame,
+    QGridLayout,
     QInputDialog,
+    QLabel,
     QLineEdit,
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
+    QPushButton,
     QTableWidgetItem,
     QWidget,
 )
@@ -2869,6 +2877,15 @@ class SettingsWindow(BaseWindow):
         self.shortcuts_button.clicked.connect(self.open_shortcuts)
         self.stats_button = ui.btn_app_stats
         self.stats_button.clicked.connect(self.open_stats)
+        
+        # Кнопка бэкапа
+        self.backup_button = QPushButton(tr("Создать бэкап"))
+        self.backup_button.clicked.connect(self.create_backup)
+        if hasattr(ui, 'btn_app_stats') and ui.btn_app_stats.parent():
+            layout = ui.btn_app_stats.parent().layout()
+            if layout:
+                layout.addWidget(self.backup_button)
+        
         bind_shortcut(self, "cache", self.clear_cache)
         self.show_stats()
 
@@ -2880,6 +2897,156 @@ class SettingsWindow(BaseWindow):
 
     def open_stats(self) -> None:
         AdminStatsDialog(self).exec()
+
+    @guarded
+    def create_backup(self) -> None:
+        """Создать резервную копию базы данных."""
+        backup_dir = Path(os.getenv('LOCALAPPDATA', '')) / 'LegendsParma' / 'backups'
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        backup_file = backup_dir / f'legends_parma_{timestamp}.sql'
+        
+        # Получаем параметры подключения
+        host = os.getenv('LP_DB_HOST', '127.0.0.1')
+        port = os.getenv('LP_DB_PORT', '3306')
+        user = os.getenv('LP_DB_USER', 'root')
+        password = os.getenv('LP_DB_PASSWORD', '')
+        database = os.getenv('LP_DB_NAME', 'legends_parma')
+        
+        # Проверяем наличие mysqldump в PATH
+        mysqldump = shutil.which('mysqldump')
+        
+        if not mysqldump:
+            # ── Расширенный поиск mysqldump ──
+            
+            # 1. Все логические диски + стандартные папки
+            search_roots = []
+            for drive_letter in 'CDEFGHIJKLMNOPQRSTUVWXYZ':
+                drive = f'{drive_letter}:\\'
+                if os.path.isdir(drive):
+                    for sub in [
+                        'Program Files\\MySQL',
+                        'Program Files (x86)\\MySQL',
+                        'Program Files\\MariaDB',
+                        'Program Files (x86)\\MariaDB',
+                        'OSPanel\\modules\\mysql',
+                        'OSPanel\\modules\\mysql-*',
+                        'xampp\\mysql',
+                        'wamp64\\bin\\mysql',
+                        'wamp\\bin\\mysql',
+                        'laragon\\bin\\mysql',
+                    ]:
+                        search_roots.append(drive + sub)
+            
+            # 2. Профиль пользователя
+            user_profile = os.getenv('USERPROFILE', '')
+            if user_profile:
+                search_roots.extend([
+                    user_profile + '\\mysql\\bin',
+                    user_profile + '\\.mysql\\bin',
+                ])
+            
+            # 3. Прямая проверка bin-папок (включая подпапки версий)
+            for root in search_roots:
+                # Поддержка wildcard через glob
+                import glob as _glob
+                for expanded in _glob.glob(root):
+                    if not os.path.isdir(expanded):
+                        continue
+                    # Проверяем саму папку и её подпапки (версии)
+                    dirs_to_check = [expanded]
+                    try:
+                        for entry in os.scandir(expanded):
+                            if entry.is_dir():
+                                dirs_to_check.append(entry.path)
+                    except OSError:
+                        pass
+                    for d in dirs_to_check:
+                        bin_dir = os.path.join(d, 'bin')
+                        if os.path.isdir(bin_dir):
+                            candidate = os.path.join(bin_dir, 'mysqldump.exe')
+                            if os.path.isfile(candidate):
+                                mysqldump = candidate
+                                break
+                    if mysqldump:
+                        break
+                if mysqldump:
+                    break
+            
+            # 4. Рекурсивный поиск (глубина 5 уровней)
+            if not mysqldump:
+                root_dirs = []
+                for drive_letter in 'CDEFGHIJKLMNOPQRSTUVWXYZ':
+                    drive = f'{drive_letter}:\\'
+                    if os.path.isdir(drive):
+                        for sub in ['Program Files', 'Program Files (x86)', 'OSPanel', 'xampp', 'wamp64', 'wamp', 'laragon']:
+                            d = os.path.join(drive, sub)
+                            if os.path.isdir(d):
+                                root_dirs.append(d)
+                
+                for root_dir in root_dirs:
+                    try:
+                        for dirpath, dirnames, filenames in os.walk(root_dir, topdown=True):
+                            depth = dirpath[len(root_dir):].count(os.sep)
+                            if depth > 5:
+                                dirnames.clear()
+                                continue
+                            if 'mysqldump.exe' in filenames:
+                                mysqldump = os.path.join(dirpath, 'mysqldump.exe')
+                                break
+                            dirnames[:] = [d for d in dirnames
+                                           if d not in {'node_modules', '.git', '$RECYCLE.BIN', 'test', 'docs'}]
+                    except OSError:
+                        pass
+                    if mysqldump:
+                        break
+        
+        if not mysqldump:
+            warn(self,
+                 'mysqldump не найден.\n\n'
+                 'Убедитесь, что MySQL/MariaDB установлен:\n'
+                 '• Добавлен в PATH системы, или\n'
+                 '• Установлен в стандартную папку\n'
+                 '  (C:\\Program Files\\MySQL\\..., XAMPP, OpenServer и т.д.)')
+            return
+        
+        
+        # Определяем директорию плагинов (рядом с mysqldump)
+        _bin_dir = os.path.dirname(mysqldump)
+        plugin_dir = os.path.normpath(os.path.join(_bin_dir, '..', 'lib', 'plugin'))
+        
+        # Формируем команду
+        cmd = [
+            mysqldump,
+            f'--host={host}',
+            f'--port={port}',
+            f'--user={user}',
+            f'--password={password}' if password else '--password=',
+            '--single-transaction',
+            '--routines',
+            '--triggers',
+            '--default-character-set=utf8mb4',
+        ]
+        if os.path.isdir(plugin_dir):
+            cmd.append(f'--plugin-dir={plugin_dir}')
+        cmd.append(database)
+        
+        try:
+            with open(backup_file, 'w', encoding='utf-8') as f:
+                result = subprocess.run(cmd, stdout=f, stderr=subprocess.PIPE, timeout=300)
+            
+            if result.returncode == 0:
+                size_mb = backup_file.stat().st_size / (1024 * 1024)
+                services.log_settings_change(get_session(), f"Создан бэкап: {backup_file.name} ({size_mb:.1f} МБ)")
+                info(self, f"Бэкап создан: {backup_file.name}\nРазмер: {size_mb:.1f} МБ")
+            else:
+                error_msg = result.stderr.decode('utf-8', errors='ignore')
+                warn(self, f"Ошибка создания бэкапа: {error_msg}")
+        except subprocess.TimeoutExpired:
+            warn(self, "Превышено время ожидания (5 минут)")
+        except Exception as e:
+            warn(self, f"Ошибка: {e}")
 
     def show_stats(self) -> None:
         stats = api.cache_stats()
@@ -3236,7 +3403,8 @@ class AdminStatsDialog(QDialog):
         "tours": "Туры",
         "users": "Пользователи",
         "imports": "Импорты",
-        "errors": "Ошибки API с запуска",
+        "reviews": "Отзывы",
+        "errors": "Ошибки API",
     }
 
     def __init__(self, parent: QWidget) -> None:
@@ -3246,31 +3414,73 @@ class AdminStatsDialog(QDialog):
         self.ui.setupUi(self)
         self._busy = False
         self._values: dict[str, int] = {}
+
+        # ── Счётчики (добавляем в начало layout из .ui) ──
+        counters_widget = QFrame()
+        counters_layout = QGridLayout(counters_widget)
+        self.counter_labels = {}
+        for i, (key, label) in enumerate(self.LABELS.items()):
+            title_label = QLabel(tr(label))
+            title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            value_label = QLabel("0")
+            value_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            value_label.setObjectName(f"value_{key}")
+            self.counter_labels[key] = value_label
+            counter_frame = QFrame()
+            counter_frame.setObjectName(f"counter_{key}")
+            cf_layout = QGridLayout(counter_frame)
+            cf_layout.addWidget(title_label, 0, 0)
+            cf_layout.addWidget(value_label, 1, 0)
+            row, col = divmod(i, 3)
+            counters_layout.addWidget(counter_frame, row, col)
+        self.layout().insertWidget(0, counters_widget)
+
+        # ── Столбчатая диаграмма (chartView из .ui) ──
         self._bar_set = QBarSet(tr("Количество"))
-        self._series = QBarSeries()
-        self._series.setLabelsVisible(True)
-        self._series.setLabelsPosition(QAbstractBarSeries.LabelsPosition.LabelsOutsideEnd)
-        self._series.append(self._bar_set)
-        self._chart = QChart()
-        self._chart.addSeries(self._series)
-        self._chart.setTitle(tr("Количество записей и ошибок API"))
-        self._chart.legend().hide()
-        self._axis_x = QBarCategoryAxis()
-        self._axis_x.append([tr(label) for label in self.LABELS.values()])
-        self._axis_x.setLabelsAngle(-30)
-        self._axis_y = QValueAxis()
-        self._axis_y.setLabelFormat("%d")
-        self._chart.addAxis(self._axis_x, Qt.AlignmentFlag.AlignBottom)
-        self._chart.addAxis(self._axis_y, Qt.AlignmentFlag.AlignLeft)
-        self._series.attachAxis(self._axis_x)
-        self._series.attachAxis(self._axis_y)
-        self.ui.chartView.setChart(self._chart)
+        self._bar_series = QBarSeries()
+        self._bar_series.setLabelsVisible(True)
+        self._bar_series.setLabelsPosition(
+            QAbstractBarSeries.LabelsPosition.LabelsOutsideEnd
+        )
+        self._bar_series.append(self._bar_set)
+        self._bar_chart = QChart()
+        self._bar_chart.addSeries(self._bar_series)
+        self._bar_chart.setTitle(tr("Общая статистика"))
+        self._bar_chart.legend().hide()
+        self._bar_axis_x = QBarCategoryAxis()
+        self._bar_axis_x.append([tr(label) for label in self.LABELS.values()])
+        self._bar_axis_x.setLabelsAngle(-30)
+        self._bar_axis_y = QValueAxis()
+        self._bar_axis_y.setLabelFormat("%d")
+        self._bar_chart.addAxis(self._bar_axis_x, Qt.AlignmentFlag.AlignBottom)
+        self._bar_chart.addAxis(self._bar_axis_y, Qt.AlignmentFlag.AlignLeft)
+        self._bar_series.attachAxis(self._bar_axis_x)
+        self._bar_series.attachAxis(self._bar_axis_y)
+        self.ui.chartView.setChart(self._bar_chart)
         self.ui.chartView.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        # ── Круговая диаграмма (pieChartView из .ui) ──
+        self._pie_series = QPieSeries()
+        self._pie_series.setLabelsVisible(True)
+        self._pie_series.setLabelsPosition(QPieSlice.LabelPosition.LabelInsideHorizontal)
+        self._pie_chart = QChart()
+        self._pie_chart.addSeries(self._pie_series)
+        self._pie_chart.setTitle(tr("Маршруты по типам"))
+        self._pie_chart.legend().setVisible(True)
+        self._pie_chart.legend().setAlignment(Qt.AlignmentFlag.AlignBottom)
+        self.ui.pieChartView.setChart(self._pie_chart)
+        self.ui.pieChartView.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        # ── Кнопка обновления и метка времени (из .ui) ──
+        self.refresh_button = self.ui.btn_refresh
+        self.refresh_button.clicked.connect(lambda: self.refresh_stats(manual=True))
+        self.updated_label = self.ui.updatedAt
+
+        self.resize(900, 650)
+
         self._theme_watcher = theme_watcher()
         self._theme_watcher.changed.connect(self.apply_chart_theme)
         self.apply_chart_theme()
-        self.refresh_button = self.ui.btn_refresh
-        self.refresh_button.clicked.connect(lambda: self.refresh_stats(manual=True))
         self._timer = QTimer(self)
         self._timer.setInterval(self.REFRESH_MS)
         self._timer.timeout.connect(self.refresh_stats)
@@ -3284,7 +3494,8 @@ class AdminStatsDialog(QDialog):
             if theme == "dark"
             else QChart.ChartTheme.ChartThemeLight
         )
-        self._chart.setTheme(chart_theme)
+        self._bar_chart.setTheme(chart_theme)
+        self._pie_chart.setTheme(chart_theme)
 
     @staticmethod
     def fetch_stats() -> dict[str, int]:
@@ -3292,37 +3503,76 @@ class AdminStatsDialog(QDialog):
         values.update(api.request_stats())
         return values
 
+    @staticmethod
+    def fetch_pie_data() -> list[tuple[str, int]]:
+        """Данные для круговой диаграммы: распределение маршрутов по типам."""
+        return AdminStatsRepo.routes_by_type()
+
     def refresh_stats(self, manual: bool = False) -> None:
         if self._busy:
             return
         self._busy = True
         self.refresh_button.setEnabled(False)
-        run_async(self.fetch_stats, lambda values, error: self.stats_loaded(values, error, manual))
+
+        def _load_all():
+            values = self.fetch_stats()
+            pie = self.fetch_pie_data()
+            return values, pie
+
+        run_async(_load_all, lambda result, error: self.stats_loaded(result, error, manual))
 
     def stats_loaded(
         self,
-        values: Optional[dict[str, int]],
+        result: Optional[tuple],
         error: Optional[Exception],
         manual: bool = False,
     ) -> None:
         self._busy = False
         self.refresh_button.setEnabled(True)
         if error is not None:
-            self.ui.updatedAt.setText(tr("Ошибка обновления статистики"))
+            self.updated_label.setText(tr("Ошибка обновления статистики"))
             if manual:
                 fail(self, error_text(error))
             return
-        if values is None:
+        if result is None:
             return
+        values, pie_data = result
         self._values = {key: int(values.get(key, 0)) for key in self.LABELS}
-        self._series.clear()
+
+        # Обновляем счётчики
+        for key in self.LABELS:
+            if key in self.counter_labels:
+                self.counter_labels[key].setText(str(self._values.get(key, 0)))
+
+        # ── Столбчатая диаграмма: маршруты, туры, пользователи, импорты ──
+        bar_keys = ["routes", "tours", "users", "imports"]
+        bar_labels = [tr(self.LABELS[k]) for k in bar_keys]
+        bar_values = [self._values[k] for k in bar_keys]
+        self._bar_series.clear()
         self._bar_set = QBarSet(tr("Количество"))
-        self._bar_set.append([self._values[key] for key in self.LABELS])
-        self._series.append(self._bar_set)
-        self._axis_y.setRange(0, max(1, *self._values.values()))
-        self._axis_y.applyNiceNumbers()
+        self._bar_set.append(bar_values)
+        self._bar_series.append(self._bar_set)
+        self._bar_axis_x.clear()
+        self._bar_axis_x.append(bar_labels)
+        self._bar_axis_y.setRange(0, max(1, *bar_values))
+        self._bar_axis_y.applyNiceNumbers()
+
+        # ── Круговая диаграмма: распределение маршрутов по типам ──
+        self._pie_series.clear()
+        pie_colors = [
+            QColor("#2ecc71"), QColor("#3498db"), QColor("#9b59b6"),
+            QColor("#e67e22"), QColor("#1abc9c"), QColor("#e74c3c"),
+        ]
+        for idx, (label, val) in enumerate(pie_data):
+            if val > 0:
+                slice_ = QPieSlice(tr(label), val)
+                slice_.setColor(pie_colors[idx % len(pie_colors)])
+                slice_.setLabelVisible(True)
+                slice_.setExploded(False)
+                self._pie_series.append(slice_)
+
         timestamp = datetime.now().astimezone().strftime("%d.%m.%Y %H:%M:%S")
-        self.ui.updatedAt.setText(tr("Обновлено: {timestamp}").format(timestamp=timestamp))
+        self.updated_label.setText(tr("Обновлено: {timestamp}").format(timestamp=timestamp))
 
 
 def qt_message_handler(mode: QtMsgType, _context: Any, message: str) -> None:
