@@ -32,7 +32,6 @@ from config import (
     OVERPASS_FALLBACK_URL,
     OVERPASS_URL,
     PHOTOS_DIR,
-    USE_SYSTEM_PROXY,
     USER_AGENT,
     WIKIMEDIA_API_URL,
     WIKIMEDIA_ARTICLES_URL,
@@ -51,7 +50,7 @@ TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 DISPLAY_FORMAT = "%d.%m.%Y %H:%M"
 
 _session = requests.Session()
-_session.trust_env = USE_SYSTEM_PROXY
+_session.trust_env = False
 _session.mount("https://", requests.adapters.HTTPAdapter(pool_connections=8, pool_maxsize=12))
 _session.mount("http://", requests.adapters.HTTPAdapter(pool_connections=4, pool_maxsize=4))
 

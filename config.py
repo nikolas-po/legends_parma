@@ -76,7 +76,6 @@ DEFAULT_TILE_SOURCES = (
 MAP_TILE_SOURCES = [x.strip() for x in os.getenv("LP_MAP_TILES", DEFAULT_TILE_SOURCES).split(",") if x.strip()]
 MAP_TILES_URL = MAP_TILE_SOURCES[0]
 
-USE_SYSTEM_PROXY = os.getenv("LP_USE_SYSTEM_PROXY", "0") == "1"
 DEFAULT_TIMEOUT = 10
 DEFAULT_TTL = 86400
 DEFAULT_USER_AGENT = "LegendsParma/1.0 (desktop application: tourist routes of the Komi Republic)"
