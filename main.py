@@ -36,7 +36,7 @@ from PySide6.QtCore import (
     qInstallMessageHandler,
 )
 from PySide6.QtCharts import (
-    QAbstractBarSeries, QBarCategoryAxis, QBarSet, QBarSeries, QChart, QChartView, QValueAxis,
+    QAbstractBarSeries, QBarCategoryAxis, QBarSet, QBarSeries, QChart, QValueAxis,
     QPieSeries, QPieSlice,
 )
 from PySide6.QtGui import (
@@ -1004,6 +1004,7 @@ class RouteDirectoryWindow(ListWindow):
         ui = self.ui
         route = self.current_route()
         session = get_session()
+        ui.lbl_name.setTextFormat(Qt.TextFormat.PlainText)
         ui.lbl_name.setText(f"{tr('Название')}: {route['name'] if route else '—'}")
         ui.lbl_type.setText(f"{tr('Тип')}: {tr(route['route_type']) if route else '—'}")
         ui.lbl_length.setText(
@@ -1144,6 +1145,7 @@ class RouteCardWindow(BaseWindow):
         self._route, self._points = route, points
         ui = self.ui
         deleted = bool(route["is_deleted"])
+        ui.lbl_route_title.setTextFormat(Qt.TextFormat.PlainText)
         ui.lbl_route_title.setText(route["name"] + (f" ({tr('удалён')})" if deleted else ""))
         ui.lbl_route_props.setText(
             f"{tr(route['route_type'])} · {fmt_num(route['distance_km'])} км · "
@@ -1672,6 +1674,7 @@ class TourListWindow(ListWindow):
         ui = self.ui
         tour = self.current_tour()
         if tour:
+            ui.lbl_selected_title.setTextFormat(Qt.TextFormat.PlainText)
             ui.lbl_selected_title.setText(tour["name"])
             ui.lbl_selected_desc.setText(
                 tr("Маршрутов: {count} · Организатор: {organizer}").format(
@@ -1826,7 +1829,9 @@ class TourCardWindow(BaseWindow):
         ui = self.ui
         tour, routes = data["tour"], data["routes"]
         self._tour, self._statuses = tour, data["statuses"]
+        ui.lbl_toolbar_title.setTextFormat(Qt.TextFormat.PlainText)
         ui.lbl_toolbar_title.setText(tour["name"])
+        ui.lbl_main_title.setTextFormat(Qt.TextFormat.PlainText)
         ui.lbl_main_title.setText(tour["name"])
         ui.lbl_meta.setText(
             f"{fmt_date(tour['start_date'])} — {fmt_date(tour['end_date'])} · "
@@ -1835,6 +1840,7 @@ class TourCardWindow(BaseWindow):
         ui.lbl_status_badge.setText(tr(tour["status"]))
         ui.lbl_stat_start_value.setText(fmt_date(tour["start_date"]))
         ui.lbl_stat_end_value.setText(fmt_date(tour["end_date"]))
+        ui.lbl_stat_org_value.setTextFormat(Qt.TextFormat.PlainText)
         ui.lbl_stat_org_value.setText(tour["organizer"])
         ui.lbl_stat_count_value.setText(str(len(routes)))
         distance = sum(float(r["distance_km"]) for r in routes)
@@ -2074,6 +2080,7 @@ class ImportWindow(ModeBarMixin, BaseWindow):
         self._preview = None
         self._mapping = None
         self._mapping_dataset = None
+        ui.lbl_drop_main.setTextFormat(Qt.TextFormat.PlainText)
         ui.lbl_drop_main.setText(Path(path).name)
         ui.lbl_drop_sub.setText(tr("Нажмите, чтобы выбрать другой файл"))
         self.prepare_import()
@@ -2733,6 +2740,7 @@ class UsersWindow(ListWindow):
         ui = self.ui
         user = self.current_user()
         if user:
+            ui.lbl_selected_title.setTextFormat(Qt.TextFormat.PlainText)
             ui.lbl_selected_title.setText(user["login"])
             status = tr("Заблокирован" if user["is_blocked"] else "Активен")
             two_factor = tr("Включена" if user["totp_enabled"] else "Не подключена")

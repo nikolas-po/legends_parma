@@ -41,9 +41,10 @@ class IntegrityViolation(DatabaseError):
 
 
 class ImportPermissionError(Exception):
-    def __init__(self, line: int, route_name: str):
+    def __init__(self, line: int, name: str, message: Optional[str] = None):
         self.line = line
-        super().__init__(f"Маршрут «{route_name}» принадлежит другому пользователю")
+        self.name = name
+        super().__init__(message or f"Маршрут «{name}» принадлежит другому пользователю")
 
 
 MYSQL_MESSAGES = {
@@ -1109,7 +1110,7 @@ class ImportRepo:
         return added, updated, skipped
 
     @staticmethod
-    def points(records: list[dict]) -> tuple[int, int, int]:
+    def points(records: list[dict], is_admin: bool = False) -> tuple[int, int, int]:
         added = updated = skipped = 0
         with mysql_cursor() as cur:
             cur.execute(
@@ -1150,6 +1151,11 @@ class ImportRepo:
                     if unchanged:
                         skipped += 1
                     else:
+                        if not is_admin:
+                            raise ImportPermissionError(
+                                rec.get("line", 0), rec["name"],
+                                "Изменять существующие точки может только администратор",
+                            )
                         cur.execute(
                             "UPDATE point SET altitude_m = %s, reserve_id = %s, "
                             "description = %s WHERE id = %s",
@@ -1165,7 +1171,7 @@ class ImportRepo:
         return added, updated, skipped
 
     @staticmethod
-    def reserves(records: list[dict]) -> tuple[int, int, int]:
+    def reserves(records: list[dict], is_admin: bool = False) -> tuple[int, int, int]:
         added = updated = skipped = 0
         with mysql_cursor() as cur:
             cur.execute("SELECT id, name, description, region FROM reserve")
@@ -1184,6 +1190,19 @@ class ImportRepo:
                     }
                     added += 1
                     continue
+                if not is_admin:
+                    # Заповедник общий для всех маршрутов: менять существующий может только администратор
+                    new_description = rec["description"] if rec["description"] is not None else old["description"]
+                    new_region = rec["region"] if rec["region"] is not None else old["region"]
+                    unchanged_reserve = (
+                        (old["description"] or "") == (new_description or "")
+                        and (old["region"] or "") == (new_region or "")
+                    )
+                    if not unchanged_reserve:
+                        raise ImportPermissionError(
+                            rec.get("line", 0), rec["name"],
+                            "Изменять существующие заповедники может только администратор",
+                        )
                 description = (
                     rec["description"] if rec["description"] is not None else old["description"]
                 )

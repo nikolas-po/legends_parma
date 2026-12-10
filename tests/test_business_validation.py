@@ -294,6 +294,7 @@ class BusinessValidationTests(unittest.TestCase):
         session = Session(5, "user", "Пользователь", ROLE_USER)
         existing = {"id": 12}
         with (
+            unittest.mock.patch.object(services.RouteRepo, "get", return_value={"id": 7, "is_deleted": False}),
             unittest.mock.patch.object(services.ReviewRepo, "get_user_review", return_value=existing),
             unittest.mock.patch.object(services.ReviewRepo, "update") as update_review,
             unittest.mock.patch.object(services.AuditRepo, "log"),

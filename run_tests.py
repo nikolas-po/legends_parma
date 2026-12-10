@@ -14,7 +14,6 @@ import unittest
 
 def main():
     # Добавляем корень проекта в путь
-    import os
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     
     # Собираем все тесты

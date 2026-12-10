@@ -5,7 +5,6 @@ import base64
 import binascii
 import csv
 import hashlib
-import html
 import io
 import json
 import math
@@ -480,6 +479,9 @@ def save_review(
         errors["text"] = "Отзыв не длиннее 2000 символов"
     if errors:
         raise ValidationError(errors)
+    route = RouteRepo.get(route_id)
+    if route is None or route["is_deleted"]:
+        raise ValidationError({"route": "Маршрут не найден или удалён"})
     existing = ReviewRepo.get_user_review(route_id, session.user_id)
     if existing:
         ReviewRepo.update(existing["id"], rating, text.strip())
@@ -741,12 +743,27 @@ def load_dataset(
     raise ServiceError("Неизвестный набор данных")
 
 
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
 def _csv_value(value: Any) -> str:
+    """Значение для CSV. Текст, начинающийся с = + - @, экранируется апострофом,
+    чтобы таблица-редактор не выполнила его как формулу."""
     if value is None:
         return ""
     if isinstance(value, float):
         return str(value).replace(".", ",")
+    if isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
+        return "'" + value
     return str(value)
+
+
+def _set_cell(sheet, row: int, column: int, value: Any):
+    """Записывает ячейку Excel. Текст с = + - @ сохраняется строкой, а не формулой."""
+    cell = sheet.cell(row=row, column=column, value=value)
+    if isinstance(value, str) and value.startswith(_FORMULA_PREFIXES):
+        cell.data_type = "s"
+    return cell
 
 
 def _csv_bytes(
@@ -808,7 +825,7 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
         
         # Заголовок таблицы
         for col_idx, col_name in enumerate(columns, 1):
-            cell = sheet_data.cell(row=1, column=col_idx, value=col_name)
+            cell = _set_cell(sheet_data, row=1, column=col_idx, value=col_name)
             cell.font = header_font
             cell.fill = header_fill
             cell.alignment = header_align
@@ -821,7 +838,7 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
                 val = row.get(col_name)
                 if hasattr(val, '__float__'):
                     val = float(val)
-                cell = sheet_data.cell(row=row_idx, column=col_idx, value=val)
+                cell = _set_cell(sheet_data, row=row_idx, column=col_idx, value=val)
                 cell.font = cell_font
                 cell.fill = fill
                 cell.border = thin_border
@@ -850,7 +867,7 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
         sheet_analytics = workbook.create_sheet('Аналитика')
         
         # Заголовок
-        cell = sheet_analytics.cell(row=1, column=1, value='АНАЛИТИКА ДАННЫХ')
+        cell = _set_cell(sheet_analytics, row=1, column=1, value='АНАЛИТИКА ДАННЫХ')
         cell.font = title_font
         sheet_analytics.merge_cells('A1:D1')
         
@@ -860,14 +877,14 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
         numeric_cols = [c for c in columns if any(isinstance(r.get(c), (int, float)) for r in rows[:10])]
         
         for col_name in numeric_cols[:3]:  # Максимум 3 числовые колонки
-            cell = sheet_analytics.cell(row=current_row, column=1, value=f'Статистика: {col_name}')
+            cell = _set_cell(sheet_analytics, row=current_row, column=1, value=f'Статистика: {col_name}')
             cell.font = Font(name='Arial', size=12, bold=True, color='2ECC71')
             current_row += 1
             
             # Заголовки статистики
             stats_headers = ['Показатель', 'Минимум', 'Среднее', 'Максимум']
             for idx, h in enumerate(stats_headers, 1):
-                cell = sheet_analytics.cell(row=current_row, column=idx, value=h)
+                cell = _set_cell(sheet_analytics, row=current_row, column=idx, value=h)
                 cell.font = header_font
                 cell.fill = header_fill
                 cell.alignment = header_align
@@ -883,8 +900,8 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
                     ('Максимум', max(values))
                 ]
                 for stat_name, stat_val in stats:
-                    sheet_analytics.cell(row=current_row, column=1, value=stat_name).border = thin_border
-                    cell = sheet_analytics.cell(row=current_row, column=2, value=stat_val)
+                    _set_cell(sheet_analytics, row=current_row, column=1, value=stat_name).border = thin_border
+                    cell = _set_cell(sheet_analytics, row=current_row, column=2, value=stat_val)
                     cell.border = thin_border
                     cell.number_format = '#,##0.##'
                     cell.alignment = center_align
@@ -896,14 +913,14 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
         text_cols = [c for c in columns if not any(isinstance(r.get(c), (int, float)) for r in rows[:10])]
         
         for col_name in text_cols[:2]:  # Максимум 2 текстовые колонки
-            cell = sheet_analytics.cell(row=current_row, column=1, value=f'Группировка по: {col_name}')
+            cell = _set_cell(sheet_analytics, row=current_row, column=1, value=f'Группировка по: {col_name}')
             cell.font = Font(name='Arial', size=12, bold=True, color='2ECC71')
             current_row += 1
             
             # Заголовки
             group_headers = [col_name, 'Количество', 'Процент']
             for idx, h in enumerate(group_headers, 1):
-                cell = sheet_analytics.cell(row=current_row, column=idx, value=h)
+                cell = _set_cell(sheet_analytics, row=current_row, column=idx, value=h)
                 cell.font = header_font
                 cell.fill = header_fill
                 cell.alignment = header_align
@@ -919,12 +936,12 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
             
             total = sum(groups.values())
             for group_name, count in sorted(groups.items(), key=lambda x: -x[1])[:10]:  # Топ-10
-                sheet_analytics.cell(row=current_row, column=1, value=group_name).border = thin_border
-                cell = sheet_analytics.cell(row=current_row, column=2, value=count)
+                _set_cell(sheet_analytics, row=current_row, column=1, value=group_name).border = thin_border
+                cell = _set_cell(sheet_analytics, row=current_row, column=2, value=count)
                 cell.border = thin_border
                 cell.alignment = center_align
                 percent = (count / total * 100) if total > 0 else 0
-                cell = sheet_analytics.cell(row=current_row, column=3, value=percent)
+                cell = _set_cell(sheet_analytics, row=current_row, column=3, value=percent)
                 cell.border = thin_border
                 cell.number_format = '0.0"%"'
                 cell.alignment = center_align
@@ -943,7 +960,7 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
         # ═══════════════════════════════════════════════════════
         sheet_stats = workbook.create_sheet('Статистика')
         
-        cell = sheet_stats.cell(row=1, column=1, value='ОБЩАЯ СТАТИСТИКА')
+        cell = _set_cell(sheet_stats, row=1, column=1, value='ОБЩАЯ СТАТИСТИКА')
         cell.font = title_font
         sheet_stats.merge_cells('A1:B1')
         
@@ -954,8 +971,8 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
         ]
         
         for label, value in stats_data:
-            sheet_stats.cell(row=current_row, column=1, value=label).font = Font(bold=True)
-            sheet_stats.cell(row=current_row, column=2, value=value)
+            _set_cell(sheet_stats, row=current_row, column=1, value=label).font = Font(bold=True)
+            _set_cell(sheet_stats, row=current_row, column=2, value=value)
             current_row += 1
         
         sheet_stats.column_dimensions['A'].width = 30
@@ -968,7 +985,6 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
             import matplotlib
             matplotlib.use('Agg')
             import matplotlib.pyplot as plt
-            import matplotlib.ticker as ticker
             from openpyxl.drawing.image import Image as ExcelImage
             import tempfile
             import os
@@ -987,7 +1003,7 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
             chart_colors = ['#2ecc71', '#3498db', '#9b59b6', '#e67e22', '#1abc9c', '#e74c3c', '#f1c40f']
             
             # Заголовок
-            cell = sheet_charts.cell(row=1, column=1, value='ГРАФИКИ И ДИАГРАММЫ')
+            cell = _set_cell(sheet_charts, row=1, column=1, value='ГРАФИКИ И ДИАГРАММЫ')
             cell.font = title_font
             sheet_charts.merge_cells('A1:F1')
             
@@ -1009,7 +1025,7 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
                         type_counts[str(val)] += 1
                 
                 if type_counts:
-                    cell = sheet_charts.cell(row=current_row, column=1, value=f'Распределение по: {type_col}')
+                    cell = _set_cell(sheet_charts, row=current_row, column=1, value=f'Распределение по: {type_col}')
                     cell.font = Font(name='Arial', size=12, bold=True, color='2ECC71')
                     current_row += 1
                     
@@ -1023,7 +1039,7 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
                         sizes, labels=labels, autopct='%1.1f%%',
                         colors=colors, startangle=90
                     )
-                    ax.set_title(f'Распределение по типу', fontsize=14, fontweight='bold', pad=20)
+                    ax.set_title('Распределение по типу', fontsize=14, fontweight='bold', pad=20)
                     
                     # Сохраняем в временный файл
                     with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as tmp:
@@ -1048,7 +1064,7 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
                 values = [float(r.get(num_col)) for r in rows if r.get(num_col) and hasattr(r.get(num_col), '__float__')]
                 
                 if values:
-                    cell = sheet_charts.cell(row=current_row, column=1, value=f'Гистограмма: {num_col}')
+                    cell = _set_cell(sheet_charts, row=current_row, column=1, value=f'Гистограмма: {num_col}')
                     cell.font = Font(name='Arial', size=12, bold=True, color='2ECC71')
                     current_row += 1
                     
@@ -1080,9 +1096,9 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
         except Exception as e:
             # Если графики не удалось создать, добавляем лист с ошибкой
             sheet_charts = workbook.create_sheet('Графики')
-            cell = sheet_charts.cell(row=1, column=1, value='Графики не удалось создать')
+            cell = _set_cell(sheet_charts, row=1, column=1, value='Графики не удалось создать')
             cell.font = Font(color='FF0000')
-            cell = sheet_charts.cell(row=2, column=1, value=str(e))
+            cell = _set_cell(sheet_charts, row=2, column=1, value=str(e))
 
     buffer = io.BytesIO()
     workbook.save(buffer)
@@ -1093,7 +1109,7 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
         for tmp_path in temp_files:
             try:
                 os.unlink(tmp_path)
-            except:
+            except OSError:
                 pass
     
     return result
@@ -1545,6 +1561,7 @@ def _check_points(rows: list[dict], errors: list) -> tuple[list[dict], int]:
         records.append({
             "name": name, "description": description, "latitude": lat, "longitude": lon,
             "altitude_m": altitude or 0.0, "reserve_id": reserve_id, "route": route,
+            "line": index,
         })
     return records, duplicates
 
@@ -1564,7 +1581,7 @@ def _check_reserves(rows: list[dict], errors: list) -> tuple[list[dict], int]:
             duplicates += 1
             continue
         seen.add(name.casefold())
-        records.append({"name": name, "region": region, "description": description})
+        records.append({"name": name, "region": region, "description": description, "line": index})
     return records, duplicates
 
 
@@ -1638,9 +1655,9 @@ def import_data(
                     chunk, session.user_id, session.is_admin
                 )
             elif dataset == "points":
-                added, updated, skipped = ImportRepo.points(chunk)
+                added, updated, skipped = ImportRepo.points(chunk, session.is_admin)
             else:
-                added, updated, skipped = ImportRepo.reserves(chunk)
+                added, updated, skipped = ImportRepo.reserves(chunk, session.is_admin)
             total_added += added
             total_updated += updated
             total_skipped += skipped
@@ -1650,7 +1667,7 @@ def import_data(
         result.errors = [(exc.line, "name", str(exc))]
         AuditRepo.log(
             "Импорт данных", "Ошибка", session.user_id, file_name,
-            f"Маршрут принадлежит другому пользователю; строка {exc.line}, данные не изменены",
+            f"{exc}; строка {exc.line}, данные не изменены",
         )
         return result
     except DatabaseError as exc:

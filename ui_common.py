@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
-    QLabel,
     QLineEdit,
     QMainWindow,
     QMessageBox,
@@ -32,8 +31,6 @@ from PySide6.QtWidgets import (
     QStyle,
     QWidget,
     QPushButton,
-    QSpacerItem,
-    QSizePolicy,
 )
 
 import api
