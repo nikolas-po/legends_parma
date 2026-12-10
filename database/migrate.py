@@ -7,10 +7,11 @@
     python database/migrate.py status   # Показать статус миграций
     python database/migrate.py rollback # Откатить последнюю миграцию
 """
-import os
-import sys
 import glob
+import hashlib
+import os
 import re
+import sys
 from pathlib import Path
 
 # Добавить корень проекта в путь
@@ -70,76 +71,74 @@ def get_migration_files():
 def split_sql_statements(sql: str) -> list[str]:
     """
     Разделить SQL-текст на отдельные statements.
-    Корректно обрабатывает:
-    - DELIMITER // ... // (триггеры, хранимые процедуры)
-    - Многострочные строки в кавычках
-    - Комментарии -- и /* */
+
+    Поддерживает:
+    - директиву DELIMITER (например, DELIMITER // ... // для триггеров и процедур);
+    - строки в кавычках ('...', "...", `...`) с экранированием;
+    - комментарии -- и /* */.
+    Разделитель внутри строк и комментариев не считается концом statement.
     """
-    # Убираем DELIMITER строки — они не являются SQL-командами
-    sql = re.sub(r'^\s*DELIMITER\s+\S+\s*;?\s*$', '', sql, flags=re.MULTILINE)
+    statements: list[str] = []
+    buf: list[str] = []
+    delimiter = ";"
+    i, n = 0, len(sql)
 
-    statements = []
-    current = []
-    in_string = False
-    string_char = None
-    i = 0
+    while i < n:
+        # Директива DELIMITER: только в начале строки и вне незавершённого statement.
+        if (not "".join(buf).strip()) and re.match(r"DELIMITER\s", sql[i:i + 10], re.IGNORECASE):
+            m = re.match(r"DELIMITER[ \t]+(\S+)[ \t]*(?:\r?\n|$)", sql[i:], re.IGNORECASE)
+            if m:
+                delimiter = m.group(1)
+                buf = []
+                i += m.end()
+                continue
 
-    while i < len(sql):
         ch = sql[i]
 
-        # Отслеживание строк в кавычках
-        if in_string:
-            current.append(ch)
-            if ch == '\\':
-                # Экранированный символ
-                if i + 1 < len(sql):
-                    current.append(sql[i + 1])
-                    i += 2
+        # Строка в кавычках
+        if ch in ("'", '"', "`"):
+            j = i + 1
+            while j < n:
+                if sql[j] == "\\" and ch != "`":
+                    j += 2
                     continue
-            elif ch == string_char:
-                in_string = False
-            i += 1
+                if sql[j] == ch:
+                    if j + 1 < n and sql[j + 1] == ch:  # удвоенная кавычка
+                        j += 2
+                        continue
+                    break
+                j += 1
+            buf.append(sql[i:j + 1])
+            i = j + 1
             continue
 
-        # Начало строки
-        if ch in ("'", '"'):
-            in_string = True
-            string_char = ch
-            current.append(ch)
-            i += 1
+        # Однострочный комментарий: "-- " или "--" в конце строки
+        if sql.startswith("--", i) and (i + 2 >= n or sql[i + 2] in " \t\r\n"):
+            j = sql.find("\n", i)
+            i = n if j < 0 else j  # перевод строки обработается дальше
             continue
 
-        # Однострочный комментарий — пропускаем до конца строки
-        if ch == '-' and i + 1 < len(sql) and sql[i + 1] == '-':
-            while i < len(sql) and sql[i] != '\n':
-                i += 1
+        # Многострочный комментарий
+        if sql.startswith("/*", i):
+            j = sql.find("*/", i + 2)
+            i = n if j < 0 else j + 2
             continue
 
-        # Многострочный комментарий — пропускаем до */
-        if ch == '/' and i + 1 < len(sql) and sql[i + 1] == '*':
-            i += 2
-            while i + 1 < len(sql) and not (sql[i] == '*' and sql[i + 1] == '/'):
-                i += 1
-            i += 2  # пропускаем */
-            continue
-
-        # Конец statement
-        if ch == ';':
-            stmt = ''.join(current).strip()
+        # Разделитель statement
+        if sql.startswith(delimiter, i):
+            stmt = "".join(buf).strip()
             if stmt:
                 statements.append(stmt)
-            current = []
-            i += 1
+            buf = []
+            i += len(delimiter)
             continue
 
-        current.append(ch)
+        buf.append(ch)
         i += 1
 
-    # Последний statement без точки с запятой
-    stmt = ''.join(current).strip()
-    if stmt:
-        statements.append(stmt)
-
+    tail = "".join(buf).strip()
+    if tail:
+        statements.append(tail)
     return statements
 
 
@@ -151,7 +150,7 @@ def apply_migration(conn, migration):
         sql = f.read()
 
     # Вычислить контрольную сумму
-    checksum = hex(hash(sql) & 0xffffffff)[2:].zfill(8)
+    checksum = hashlib.sha256(sql.encode('utf-8')).hexdigest()
 
     statements = split_sql_statements(sql)
     print(f"  Найдено statements: {len(statements)}")

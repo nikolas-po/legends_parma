@@ -30,7 +30,7 @@ class AdminStatsTests(unittest.TestCase):
     def test_dashboard_draws_live_counters_and_records_refresh_time(self):
         values = {
             "routes": 40, "tours": 12, "users": 8, "imports": 5,
-            "errors": 2, "requests": 17,
+            "reviews": 9, "errors": 2, "requests": 17,
         }
 
         def run_inline(job, callback):
@@ -45,22 +45,26 @@ class AdminStatsTests(unittest.TestCase):
             dialog = main.AdminStatsDialog(parent)
             try:
                 self.assertEqual(dialog._values, {key: values[key] for key in dialog.LABELS})
-                self.assertEqual(dialog._bar_set.count(), len(dialog.LABELS))
+                # Столбчатая диаграмма показывает 4 основных показателя (routes, tours, users, imports);
+                # отзывы и ошибки API выводятся только счётчиками.
+                self.assertEqual(dialog._bar_set.count(), 4)
                 self.assertEqual(
                     [dialog._bar_set.at(index) for index in range(dialog._bar_set.count())],
-                    [40, 12, 8, 5, 2],
+                    [40, 12, 8, 5],
                 )
                 dialog.apply_chart_theme("dark")
-                self.assertEqual(dialog._chart.theme(), main.QChart.ChartTheme.ChartThemeDark)
+                self.assertEqual(dialog._bar_chart.theme(), main.QChart.ChartTheme.ChartThemeDark)
+                self.assertEqual(dialog._pie_chart.theme(), main.QChart.ChartTheme.ChartThemeDark)
                 dialog.apply_chart_theme("light")
-                self.assertEqual(dialog._chart.theme(), main.QChart.ChartTheme.ChartThemeLight)
+                self.assertEqual(dialog._bar_chart.theme(), main.QChart.ChartTheme.ChartThemeLight)
+                self.assertEqual(dialog._pie_chart.theme(), main.QChart.ChartTheme.ChartThemeLight)
                 self.assertTrue(dialog.ui.updatedAt.text().startswith("Обновлено:"))
                 self.assertEqual(dialog._timer.interval(), dialog.REFRESH_MS)
                 refreshed = dict(values, routes=41, errors=3)
-                dialog.stats_loaded(refreshed, None)
+                dialog.stats_loaded((refreshed, [("Пеший", 41)]), None)
                 self.assertEqual(
                     [dialog._bar_set.at(index) for index in range(dialog._bar_set.count())],
-                    [41, 12, 8, 5, 3],
+                    [41, 12, 8, 5],
                 )
             finally:
                 dialog._timer.stop()

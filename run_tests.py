@@ -7,6 +7,7 @@
     python run_tests.py -v           # Подробный вывод
     python run_tests.py tests/test_totp.py  # Запустить конкретный тест
 """
+import os
 import sys
 import unittest
 
@@ -19,9 +20,13 @@ def main():
     # Собираем все тесты
     loader = unittest.TestLoader()
     
-    if len(sys.argv) > 1:
-        # Запустить конкретный файл
-        suite = loader.loadTestsFromName(sys.argv[1])
+    args = [a for a in sys.argv[1:] if not a.startswith("-")]
+    if args:
+        # Запустить конкретный файл: принимаются и путь (tests/test_x.py), и имя модуля (tests.test_x)
+        name = args[0]
+        if name.endswith(".py"):
+            name = name[:-3].replace(os.sep, ".").replace("/", ".")
+        suite = loader.loadTestsFromName(name)
     else:
         # Запустить все тесты из папки tests/
         suite = loader.discover('tests', pattern='test_*.py')
@@ -32,16 +37,16 @@ def main():
     
     # Выводим результат
     print("\n" + "=" * 70)
-    print(f"Результат: {len(result.failures)} ошибок, {len(result.errors)} сбоев")
+    print(f"Результат: {len(result.failures)} провалов (assert), {len(result.errors)} ошибок (исключения)")
     print(f"Всего тестов: {result.testsRun}")
     
     if result.failures:
-        print("\nОшибки:")
+        print("\nПровалы (assert):")
         for test, traceback in result.failures:
             print(f"  ❌ {test}: {traceback.split(chr(10))[-2]}")
     
     if result.errors:
-        print("\nСбои:")
+        print("\nОшибки (исключения):")
         for test, traceback in result.errors:
             print(f"  ❌ {test}: {traceback.split(chr(10))[-2]}")
     

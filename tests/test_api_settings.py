@@ -72,7 +72,8 @@ class ApiSettingsCheckTests(unittest.TestCase):
         self.assertIsNone(api._preferred_overpass_url)
         save.assert_called_once_with("overpass_url", "https://new.example/api/interpreter")
 
-    def test_overpass_connection_probe_rejects_an_http_ok_html_error(self):
+    @patch.object(api, "get_timeout", return_value=10)
+    def test_overpass_connection_probe_rejects_an_http_ok_html_error(self, _timeout):
         with patch.object(api, "_request", return_value=(None, "backend unavailable", 200)) as request:
             result = api._overpass_status("https://overpass.example/api/interpreter")
 

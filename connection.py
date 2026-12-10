@@ -272,6 +272,7 @@ def tables_fingerprint(*tables: str) -> str:
 
 
 def get_sqlite_connection() -> sqlite3.Connection:
+    SQLITE_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(SQLITE_PATH), timeout=10)
     conn.row_factory = sqlite3.Row
     return conn
