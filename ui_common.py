@@ -15,14 +15,17 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QComboBox,
+    QDoubleSpinBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMessageBox,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QSystemTrayIcon,
@@ -230,6 +233,80 @@ def persist_table_preferences(table: QTableWidget, settings: Optional[QSettings]
     header.sortIndicatorChanged.connect(save_state)
 
 
+def setup_multi_sort(table: QTableWidget, sort_columns: Optional[list[int]] = None) -> None:
+    """Настраивает мультисортировку таблицы.
+
+    При клике на заголовок столбца таблица сортируется по нему,
+    а предыдущие столбцы (sort_columns) используются как вторичный
+    и третичный ключ сортировки.
+
+    Если sort_columns не задан, используется один кликнутый столбец
+    с сортировкой по содержимому ячеек (текст, число).
+    """
+    table.setSortingEnabled(True)
+    header = table.horizontalHeader()
+    header.setSortIndicatorShown(True)
+    header.setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
+
+    if sort_columns:
+        # Сохраняем список вторичных ключей
+        table.setProperty("_multi_sort_columns", sort_columns)
+
+        def _on_sort_changed(logical_index: int, order: Qt.SortOrder) -> None:
+            # Снимаем обработчик чтобы не рекурсивно вызывать себя
+            header.blockSignals(True)
+            try:
+                # Сортируем по первичному ключу (кликнутый столбец)
+                table.sortItems(logical_index, order)
+                # Затем стабилизируем по вторичным ключам
+                secondary = table.property("_multi_sort_columns") or []
+                if secondary:
+                    # Python-сортировка строк по нескольким колонкам
+                    rows = list(range(table.rowCount()))
+                    cols_with_order = [(logical_index, order)] + [
+                        (c, Qt.SortOrder.AscendingOrder) for c in secondary
+                    ]
+
+                    def _row_key(row: int) -> tuple:
+                        key = []
+                        for col, col_order in cols_with_order:
+                            item = table.item(row, col)
+                            text = item.text() if item else ""
+                            # Пробуем как число
+                            try:
+                                val = float(text.replace(",", "."))
+                                key.append((0, val if col_order == Qt.SortOrder.AscendingOrder else -val))
+                            except (ValueError, AttributeError):
+                                key.append((1, text.lower() if col_order == Qt.SortOrder.AscendingOrder else ""))
+                        return tuple(key)
+
+                    # Отключаем встроенную сортировку, применяем свою
+                    table.setSortingEnabled(False)
+                    rows.sort(key=_row_key)
+                    # Переставляем строки
+                    for new_pos, old_row in enumerate(rows):
+                        if new_pos != old_row:
+                            # Берём данные строки
+                            row_items = []
+                            for col in range(table.columnCount()):
+                                item = table.takeItem(old_row, col)
+                                row_items.append(item)
+                            # Вставляем на новую позицию
+                            table.insertRow(new_pos)
+                            for col, item in enumerate(row_items):
+                                if item is not None:
+                                    table.setItem(new_pos, col, item)
+                                else:
+                                    table.setItem(new_pos, col, QTableWidgetItem())
+                            # Удаляем дублирующую строку
+                            table.removeRow(old_row + 1)
+                    table.setSortingEnabled(True)
+            finally:
+                header.blockSignals(False)
+
+        header.sortIndicatorChanged.connect(_on_sort_changed)
+
+
 THEME_POLL_MS = 2000
 
 
@@ -339,9 +416,16 @@ def set_flag(widget: QWidget, name: str, value: bool) -> None:
     widget.style().polish(widget)
 
 
+_ERROR_BORDER = "border: 2px solid #e74c3c;"
+_NORMAL_BORDER = ""
+
+
 def mark_invalid(widget: QWidget, invalid: bool, message: str = "") -> None:
     set_flag(widget, "error", invalid)
     widget.setToolTip(tr(message) if invalid else "")
+    # Мгновенная визуальная подсветка поля
+    if isinstance(widget, (QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox)):
+        widget.setStyleSheet(_ERROR_BORDER if invalid else _NORMAL_BORDER)
 
 
 def show_validation(parent: QWidget, errors: dict[str, str], fields: dict[str, QWidget]) -> None:
