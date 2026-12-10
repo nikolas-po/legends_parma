@@ -204,9 +204,75 @@ def release_mysql_connection(conn, broken: bool = False) -> None:
         _pool.release(conn)
 
 
+_tx_state = threading.local()
+
+
+@contextmanager
+def mysql_transaction() -> Generator[None, None, None]:
+    """Одна транзакция на весь блок. Все mysql_cursor() внутри блока работают в том же
+    соединении и не фиксируются по отдельности: commit только в конце блока, при любой
+    ошибке — rollback всего блока. Вложенный вызов использует уже открытую транзакцию."""
+    if getattr(_tx_state, "conn", None) is not None:
+        yield
+        return
+    conn = get_mysql_connection()
+    _tx_state.conn = conn
+    _tx_state.failed = False
+    _tx_state.broken = False
+    broken = False
+    try:
+        yield
+        if _tx_state.failed:
+            _safe_rollback(conn)
+        else:
+            conn.commit()
+    except MySQLError as exc:
+        broken = getattr(exc, "errno", None) in CONNECTION_ERRORS
+        if not broken:
+            _safe_rollback(conn)
+        raise _convert_error(exc) from exc
+    except Exception:
+        broken = _tx_state.broken
+        if not broken:
+            _safe_rollback(conn)
+        raise
+    finally:
+        _tx_state.conn = None
+        _tx_state.failed = False
+        _tx_state.broken = False
+        release_mysql_connection(conn, broken)
+
+
+@contextmanager
+def _shared_cursor(conn) -> Generator[Any, None, None]:
+    """Курсор внутри общей транзакции (см. mysql_transaction). Ошибка помечает транзакцию
+    как неуспешную: она будет откатана целиком, даже если вызывающий код перехватил исключение."""
+    cursor = conn.cursor(dictionary=True, buffered=True)
+    try:
+        yield cursor
+    except MySQLError as exc:
+        _tx_state.failed = True
+        if getattr(exc, "errno", None) in CONNECTION_ERRORS:
+            _tx_state.broken = True
+        raise _convert_error(exc) from exc
+    except Exception:
+        _tx_state.failed = True
+        raise
+    finally:
+        try:
+            cursor.close()
+        except MySQLError:
+            pass
+
+
 @contextmanager
 def mysql_cursor() -> Generator[Any, None, None]:
     """Курсор с транзакцией: commit при успехе, rollback при любой ошибке."""
+    shared = getattr(_tx_state, "conn", None)
+    if shared is not None:
+        with _shared_cursor(shared) as cursor:
+            yield cursor
+        return
     started = time.monotonic()
     conn = get_mysql_connection()
     cursor = None

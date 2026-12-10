@@ -27,6 +27,7 @@ from connection import (
     IntegrityViolation,
     ImportPermissionError,
     ImportRepo,
+    mysql_transaction,
     PointRepo,
     ReserveRepo,
     ReviewRepo,
@@ -1649,20 +1650,21 @@ def import_data(
     total_added = total_updated = total_skipped = 0
     total_chunks = max(1, math.ceil(len(records) / IMPORT_CHUNK_SIZE))
     try:
-        for chunk_idx, chunk in enumerate(_iter_chunks(records, IMPORT_CHUNK_SIZE), start=1):
-            if dataset == "routes":
-                added, updated, skipped = ImportRepo.routes(
-                    chunk, session.user_id, session.is_admin
-                )
-            elif dataset == "points":
-                added, updated, skipped = ImportRepo.points(chunk, session.is_admin)
-            else:
-                added, updated, skipped = ImportRepo.reserves(chunk, session.is_admin)
-            total_added += added
-            total_updated += updated
-            total_skipped += skipped
-            if progress_callback is not None:
-                progress_callback(chunk_idx, total_chunks, len(chunk))
+        with mysql_transaction():
+            for chunk_idx, chunk in enumerate(_iter_chunks(records, IMPORT_CHUNK_SIZE), start=1):
+                if dataset == "routes":
+                    added, updated, skipped = ImportRepo.routes(
+                        chunk, session.user_id, session.is_admin
+                    )
+                elif dataset == "points":
+                    added, updated, skipped = ImportRepo.points(chunk, session.is_admin)
+                else:
+                    added, updated, skipped = ImportRepo.reserves(chunk, session.is_admin)
+                total_added += added
+                total_updated += updated
+                total_skipped += skipped
+                if progress_callback is not None:
+                    progress_callback(chunk_idx, total_chunks, len(chunk))
     except ImportPermissionError as exc:
         result.errors = [(exc.line, "name", str(exc))]
         AuditRepo.log(
