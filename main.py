@@ -112,6 +112,7 @@ from ui.tour_card_window_ui import Ui_MainWindow as Ui_TourCard
 from ui.tour_list_window_ui import Ui_MainWindow as Ui_Tours
 from ui.totp_dialog_ui import Ui_TotpDialog
 from ui.users_window_ui import Ui_MainWindow as Ui_Users
+from ui.report_window_ui import Ui_ReportWindow
 from ui_common import (
     STATE_EMPTY,
     STATE_NORMAL,
@@ -2244,6 +2245,11 @@ class ExportWindow(ModeBarMixin, BaseWindow):
             check.toggled.connect(self.save_export_template)
         ui.btn_browse.clicked.connect(self.browse)
         ui.btn_export.clicked.connect(self.start_export)
+        
+        # Кнопка генерации отчётов
+        if hasattr(ui, 'btn_generate_report'):
+            ui.btn_generate_report.clicked.connect(self.generate_report)
+        
         bind_shortcut(self, "export", self.start_export)
         self.dataset_changed()
 
@@ -2338,6 +2344,77 @@ class ExportWindow(ModeBarMixin, BaseWindow):
         )
         if path:
             self.ui.inputPath.setText(self.with_extension(path))
+
+    @guarded
+    def browse_report_path(self) -> None:
+        """Выбрать путь сохранения отчёта."""
+        from PySide6.QtWidgets import QFileDialog
+        
+        format_type = self.ui.cmb_report_format.currentText()
+        ext = "*.pdf" if "PDF" in format_type else "*.xlsx"
+        
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Сохранить отчёт", "", f"Отчёт ({ext})"
+        )
+        
+        if path:
+            self.ui.input_report_path.setText(path)
+    
+    @guarded
+    def generate_report(self) -> None:
+        """Сгенерировать отчёт."""
+        from PySide6.QtWidgets import QFileDialog
+        from datetime import datetime
+        
+        session = get_session()
+        if not session:
+            fail(self, "Необходимо авторизоваться")
+            return
+        
+        # Маппинг типов отчётов
+        report_types = {
+            0: 'statistical',
+            1: 'detailed_routes',
+            2: 'detailed_tours'
+        }
+        
+        report_type = report_types[self.ui.cmb_report_type.currentIndex()]
+        format_type = self.ui.cmb_report_format.currentText()
+        
+        # Автоматическое имя файла
+        ext = ".pdf" if "PDF" in format_type else ".xlsx"
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        default_name = f"{report_type}_{timestamp}{ext}"
+        
+        # Сразу открываем диалог сохранения с заполненным именем
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Сохранить отчёт", default_name, f"Отчёт (*{ext})"
+        )
+        if not path:
+            return
+        
+        try:
+            self.ui.btn_generate_report.setEnabled(False)
+            self.ui.btn_generate_report.setText("Генерация...")
+            
+            if "Excel" in format_type:
+                services.export_data(
+                    session,
+                    'routes' if 'routes' in report_type else 'tours',
+                    ['name', 'route_type', 'distance_km', 'duration_h', 'region', 'rating'],
+                    'Excel',
+                    path
+                )
+            else:
+                services.generate_full_report(session, report_type, path)
+            
+            info(self, f"Отчёт успешно сгенерирован:\n{path}", "Готово")
+            
+        except Exception as e:
+            fail(self, f"Ошибка генерации отчёта:\n{e}", "Ошибка")
+        finally:
+            self.ui.btn_generate_report.setEnabled(True)
+            self.ui.btn_generate_report.setText("Сгенерировать отчёт")
 
     @guarded
     def start_export(self) -> None:
@@ -2845,6 +2922,73 @@ class AuditWindow(ListWindow):
                          lambda p: services.export_audit(session, rows, with_extension(p, ".csv")))
         if path:
             info(self, f"Записей сохранено: {len(rows)}")
+
+
+class ReportWindow(QMainWindow):
+    """Окно генерации отчётов (PDF/Excel)."""
+    
+    def __init__(self) -> None:
+        super().__init__()
+        self.ui = Ui_ReportWindow()
+        self.ui.setupUi(self)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self.ui.btn_generate.clicked.connect(self.generate_report)
+        self.ui.btn_cancel.clicked.connect(self.close)
+    
+    @guarded
+    def generate_report(self):
+        """Генерация отчёта."""
+        from PySide6.QtWidgets import QFileDialog
+        
+        session = get_session()
+        if not session:
+            fail(self, "Необходимо авторизоваться")
+            return
+        
+        # Маппинг типов отчётов
+        report_types = {
+            0: 'statistical',
+            1: 'detailed_routes',
+            2: 'detailed_tours'
+        }
+        
+        report_type = report_types[self.ui.cmb_report_type.currentIndex()]
+        format_type = self.ui.cmb_format.currentText()
+        
+        # Диалог сохранения
+        ext = "PDF files (*.pdf)" if format_type == "PDF" else "Excel files (*.xlsx)"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Сохранить отчёт", "", ext
+        )
+        
+        if not path:
+            return
+        
+        try:
+            self.ui.btn_generate.setEnabled(False)
+            self.ui.btn_generate.setText("Генерация...")
+            
+            # Для Excel используем экспорт данных
+            if format_type == "Excel":
+                services.export_data(
+                    session, 
+                    'routes' if 'routes' in report_type else 'tours',
+                    ['name', 'route_type', 'distance_km', 'duration_h', 'region', 'rating'],
+                    'Excel',
+                    path
+                )
+            else:
+                # Для PDF используем reports.py
+                services.generate_full_report(session, report_type, path)
+            
+            info(self, f"Отчёт успешно сгенерирован:\n{path}", "Готово")
+            self.close()
+            
+        except Exception as e:
+            fail(self, f"Ошибка генерации отчёта:\n{e}", "Ошибка")
+        finally:
+            self.ui.btn_generate.setEnabled(True)
+            self.ui.btn_generate.setText("Сгенерировать")
 
 
 class SettingsWindow(BaseWindow):

@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>ReportWindow</class>
+ <widget class="QMainWindow" name="ReportWindow">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>500</width>
+    <height>400</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>Генерация отчётов</string>
+  </property>
+  <widget class="QWidget" name="centralwidget">
+   <layout class="QVBoxLayout" name="verticalLayout">
+    <item>
+     <widget class="QLabel" name="lbl_title">
+      <property name="text">
+       <string>Генерация отчётов</string>
+      </property>
+      <property name="alignment">
+       <set>Qt::AlignCenter</set>
+      </property>
+      <property name="styleSheet">
+       <string>font-size: 18px; font-weight: bold; color: #2ecc71;</string>
+      </property>
+     </widget>
+    </item>
+    <item>
+     <spacer name="verticalSpacer_1">
+      <property name="orientation">
+       <enum>Qt::Vertical</enum>
+      </property>
+      <property name="sizeHint" stdset="0">
+       <size>
+        <width>20</width>
+        <height>20</height>
+       </size>
+      </property>
+     </spacer>
+    </item>
+    <item>
+     <widget class="QLabel" name="lbl_report_type">
+      <property name="text">
+       <string>Тип отчёта:</string>
+      </property>
+     </widget>
+    </item>
+    <item>
+     <widget class="QComboBox" name="cmb_report_type">
+      <item>
+       <property name="text">
+        <string>Статистический отчёт</string>
+       </property>
+      </item>
+      <item>
+       <property name="text">
+        <string>Детальный отчёт по маршрутам</string>
+       </property>
+      </item>
+      <item>
+       <property name="text">
+        <string>Детальный отчёт по турам</string>
+       </property>
+      </item>
+     </widget>
+    </item>
+    <item>
+     <spacer name="verticalSpacer_2">
+      <property name="orientation">
+       <enum>Qt::Vertical</enum>
+      </property>
+      <property name="sizeHint" stdset="0">
+       <size>
+        <width>20</width>
+        <height>15</height>
+       </size>
+      </property>
+     </spacer>
+    </item>
+    <item>
+     <widget class="QLabel" name="lbl_format">
+      <property name="text">
+       <string>Формат:</string>
+      </property>
+     </widget>
+    </item>
+    <item>
+     <widget class="QComboBox" name="cmb_format">
+      <item>
+       <property name="text">
+        <string>PDF</string>
+       </property>
+      </item>
+      <item>
+       <property name="text">
+        <string>Excel</string>
+       </property>
+      </item>
+     </widget>
+    </item>
+    <item>
+     <spacer name="verticalSpacer_3">
+      <property name="orientation">
+       <enum>Qt::Vertical</enum>
+      </property>
+      <property name="sizeHint" stdset="0">
+       <size>
+        <width>20</width>
+        <height>30</height>
+       </size>
+      </property>
+     </spacer>
+    </item>
+    <item>
+     <layout class="QHBoxLayout" name="horizontalLayout">
+      <item>
+       <widget class="QPushButton" name="btn_generate">
+        <property name="text">
+         <string>Сгенерировать</string>
+        </property>
+        <property name="styleSheet">
+         <string>QPushButton { background-color: #2ecc71; color: white; padding: 10px 20px; font-weight: bold; font-size: 14px; border: none; border-radius: 5px; } QPushButton:hover { background-color: #27ae60; } QPushButton:pressed { background-color: #229954; } QPushButton:disabled { background-color: #95a5a6; }</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QPushButton" name="btn_cancel">
+        <property name="text">
+         <string>Отмена</string>
+        </property>
+        <property name="styleSheet">
+         <string>QPushButton { background-color: #95a5a6; color: white; padding: 10px 20px; font-size: 14px; border: none; border-radius: 5px; } QPushButton:hover { background-color: #7f8c8d; }</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </item>
+   </layout>
+  </widget>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

@@ -960,10 +960,143 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
         
         sheet_stats.column_dimensions['A'].width = 30
         sheet_stats.column_dimensions['B'].width = 25
+        
+        # ═══════════════════════════════════════════════════════
+        #  ЛИСТ 4: ГРАФИКИ
+        # ═══════════════════════════════════════════════════════
+        try:
+            import matplotlib
+            matplotlib.use('Agg')
+            import matplotlib.pyplot as plt
+            import matplotlib.ticker as ticker
+            from openpyxl.drawing.image import Image as ExcelImage
+            import tempfile
+            import os
+            
+            sheet_charts = workbook.create_sheet('Графики')
+            
+            # Настройка стилей matplotlib
+            plt.rcParams['font.family'] = 'DejaVu Sans'
+            plt.rcParams['axes.facecolor'] = '#F8F9FA'
+            plt.rcParams['figure.facecolor'] = '#FFFFFF'
+            plt.rcParams['text.color'] = '#2C2A26'
+            plt.rcParams['axes.labelcolor'] = '#2C2A26'
+            plt.rcParams['xtick.color'] = '#2C2A26'
+            plt.rcParams['ytick.color'] = '#2C2A26'
+            
+            chart_colors = ['#2ecc71', '#3498db', '#9b59b6', '#e67e22', '#1abc9c', '#e74c3c', '#f1c40f']
+            
+            # Заголовок
+            cell = sheet_charts.cell(row=1, column=1, value='ГРАФИКИ И ДИАГРАММЫ')
+            cell.font = title_font
+            sheet_charts.merge_cells('A1:F1')
+            
+            current_row = 3
+            temp_files = []  # Список временных файлов для удаления после сохранения
+            
+            # График 1: Распределение по типу маршрута
+            type_col = None
+            for c in columns:
+                if 'type' in c.lower() or 'тип' in c.lower():
+                    type_col = c
+                    break
+            
+            if type_col:
+                type_counts = defaultdict(int)
+                for row in rows:
+                    val = row.get(type_col)
+                    if val:
+                        type_counts[str(val)] += 1
+                
+                if type_counts:
+                    cell = sheet_charts.cell(row=current_row, column=1, value=f'Распределение по: {type_col}')
+                    cell.font = Font(name='Arial', size=12, bold=True, color='2ECC71')
+                    current_row += 1
+                    
+                    # Круговая диаграмма
+                    fig, ax = plt.subplots(figsize=(10, 6))
+                    labels = list(type_counts.keys())
+                    sizes = list(type_counts.values())
+                    colors = chart_colors[:len(labels)]
+                    
+                    wedges, texts, autotexts = ax.pie(
+                        sizes, labels=labels, autopct='%1.1f%%',
+                        colors=colors, startangle=90
+                    )
+                    ax.set_title(f'Распределение по типу', fontsize=14, fontweight='bold', pad=20)
+                    
+                    # Сохраняем в временный файл
+                    with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as tmp:
+                        tmp_path = tmp.name
+                    temp_files.append(tmp_path)
+                    
+                    fig.savefig(tmp_path, dpi=150, bbox_inches='tight', facecolor='white')
+                    plt.close(fig)
+                    
+                    # Вставляем в Excel
+                    img = ExcelImage(tmp_path)
+                    img.width = 600
+                    img.height = 400
+                    sheet_charts.add_image(img, f'A{current_row}')
+                    current_row += 25
+            
+            # График 2: Гистограмма по числовой колонке
+            numeric_cols = [c for c in columns if any(isinstance(r.get(c), (int, float)) for r in rows[:10])]
+            
+            if numeric_cols:
+                num_col = numeric_cols[0]  # Берём первую числовую колонку
+                values = [float(r.get(num_col)) for r in rows if r.get(num_col) and hasattr(r.get(num_col), '__float__')]
+                
+                if values:
+                    cell = sheet_charts.cell(row=current_row, column=1, value=f'Гистограмма: {num_col}')
+                    cell.font = Font(name='Arial', size=12, bold=True, color='2ECC71')
+                    current_row += 1
+                    
+                    fig, ax = plt.subplots(figsize=(10, 6))
+                    ax.hist(values, bins=10, color='#2ecc71', edgecolor='black', alpha=0.7)
+                    ax.set_title(f'Распределение: {num_col}', fontsize=14, fontweight='bold', pad=20)
+                    ax.set_xlabel(num_col, fontsize=12)
+                    ax.set_ylabel('Количество', fontsize=12)
+                    ax.grid(axis='y', alpha=0.3)
+                    
+                    with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as tmp:
+                        tmp_path = tmp.name
+                    temp_files.append(tmp_path)
+                    
+                    fig.savefig(tmp_path, dpi=150, bbox_inches='tight', facecolor='white')
+                    plt.close(fig)
+                    
+                    img = ExcelImage(tmp_path)
+                    img.width = 600
+                    img.height = 400
+                    sheet_charts.add_image(img, f'A{current_row}')
+                    current_row += 25
+            
+            # Ширина колонок
+            sheet_charts.column_dimensions['A'].width = 20
+            sheet_charts.column_dimensions['B'].width = 15
+            sheet_charts.column_dimensions['C'].width = 15
+            
+        except Exception as e:
+            # Если графики не удалось создать, добавляем лист с ошибкой
+            sheet_charts = workbook.create_sheet('Графики')
+            cell = sheet_charts.cell(row=1, column=1, value='Графики не удалось создать')
+            cell.font = Font(color='FF0000')
+            cell = sheet_charts.cell(row=2, column=1, value=str(e))
 
     buffer = io.BytesIO()
     workbook.save(buffer)
-    return buffer.getvalue()
+    result = buffer.getvalue()
+    
+    # Удаляем временные файлы ПОСЛЕ сохранения
+    if 'temp_files' in locals():
+        for tmp_path in temp_files:
+            try:
+                os.unlink(tmp_path)
+            except:
+                pass
+    
+    return result
 
 
 def _pdf_bytes(columns: list[str], rows: list[dict]) -> bytes:
