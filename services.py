@@ -13,7 +13,7 @@ import re
 import shutil
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Optional
 
@@ -773,68 +773,281 @@ def _csv_bytes(
 
 
 def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
+    """Экспорт в Excel с 3 листами: Данные, Аналитика, Статистика."""
     from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+    from collections import defaultdict
 
     workbook = Workbook()
     workbook.remove(workbook.active)
-    for title, (columns, rows) in sheets.items():
-        sheet = workbook.create_sheet(title)
-        sheet.append(columns)
-        for row in rows:
-            sheet.append([row.get(c) for c in columns])
-        for index, column in enumerate(columns, 1):
-            width = max([len(column)] + [len(str(r.get(column) or "")) for r in rows[:200]])
-            sheet.column_dimensions[sheet.cell(1, index).column_letter].width = min(width + 2, 60)
+
+    # Стили
+    header_font = Font(name='Arial', size=11, bold=True, color='FFFFFF')
+    header_fill = PatternFill(start_color='2ECC71', end_color='2ECC71', fill_type='solid')
+    title_font = Font(name='Arial', size=14, bold=True, color='2ECC71')
+    header_align = Alignment(horizontal='center', vertical='center', wrap_text=True)
+    cell_font = Font(name='Arial', size=10)
+    cell_align = Alignment(vertical='center', wrap_text=True)
+    center_align = Alignment(horizontal='center', vertical='center')
+    thin_border = Border(
+        left=Side(style='thin', color='CCCCCC'),
+        right=Side(style='thin', color='CCCCCC'),
+        top=Side(style='thin', color='CCCCCC'),
+        bottom=Side(style='thin', color='CCCCCC'),
+    )
+    row_fill_1 = PatternFill(start_color='F0F4F0', end_color='F0F4F0', fill_type='solid')
+    row_fill_2 = PatternFill(start_color='FFFFFF', end_color='FFFFFF', fill_type='solid')
+
+    # Берём первый набор данных (обычно один)
+    for dataset_title, (columns, rows) in sheets.items():
+        # ═══════════════════════════════════════════════════════
+        #  ЛИСТ 1: ДАННЫЕ
+        # ═══════════════════════════════════════════════════════
+        sheet_data = workbook.create_sheet('Данные')
+        
+        # Заголовок таблицы
+        for col_idx, col_name in enumerate(columns, 1):
+            cell = sheet_data.cell(row=1, column=col_idx, value=col_name)
+            cell.font = header_font
+            cell.fill = header_fill
+            cell.alignment = header_align
+            cell.border = thin_border
+
+        # Строки данных
+        for row_idx, row in enumerate(rows, 2):
+            fill = row_fill_1 if row_idx % 2 == 0 else row_fill_2
+            for col_idx, col_name in enumerate(columns, 1):
+                val = row.get(col_name)
+                if hasattr(val, '__float__'):
+                    val = float(val)
+                cell = sheet_data.cell(row=row_idx, column=col_idx, value=val)
+                cell.font = cell_font
+                cell.fill = fill
+                cell.border = thin_border
+                if isinstance(val, (int, float)):
+                    cell.alignment = center_align
+                    cell.number_format = '#,##0.##'
+                else:
+                    cell.alignment = cell_align
+
+        # Авто-ширина колонок
+        for col_idx, col_name in enumerate(columns, 1):
+            max_len = len(str(col_name))
+            for row in rows[:200]:
+                val = row.get(col_name)
+                if val is not None:
+                    max_len = max(max_len, len(str(val)))
+            sheet_data.column_dimensions[get_column_letter(col_idx)].width = min(max_len + 3, 50)
+
+        sheet_data.freeze_panes = 'A2'
+        if rows:
+            sheet_data.auto_filter.ref = f"A1:{get_column_letter(len(columns))}{len(rows) + 1}"
+
+        # ═══════════════════════════════════════════════════════
+        #  ЛИСТ 2: АНАЛИТИКА
+        # ═══════════════════════════════════════════════════════
+        sheet_analytics = workbook.create_sheet('Аналитика')
+        
+        # Заголовок
+        cell = sheet_analytics.cell(row=1, column=1, value='АНАЛИТИКА ДАННЫХ')
+        cell.font = title_font
+        sheet_analytics.merge_cells('A1:D1')
+        
+        current_row = 3
+        
+        # Анализ по числовым колонкам
+        numeric_cols = [c for c in columns if any(isinstance(r.get(c), (int, float)) for r in rows[:10])]
+        
+        for col_name in numeric_cols[:3]:  # Максимум 3 числовые колонки
+            cell = sheet_analytics.cell(row=current_row, column=1, value=f'Статистика: {col_name}')
+            cell.font = Font(name='Arial', size=12, bold=True, color='2ECC71')
+            current_row += 1
+            
+            # Заголовки статистики
+            stats_headers = ['Показатель', 'Минимум', 'Среднее', 'Максимум']
+            for idx, h in enumerate(stats_headers, 1):
+                cell = sheet_analytics.cell(row=current_row, column=idx, value=h)
+                cell.font = header_font
+                cell.fill = header_fill
+                cell.alignment = header_align
+                cell.border = thin_border
+            current_row += 1
+            
+            # Вычисляем статистику
+            values = [float(r.get(col_name)) for r in rows if r.get(col_name) and hasattr(r.get(col_name), '__float__')]
+            if values:
+                stats = [
+                    ('Минимум', min(values)),
+                    ('Среднее', sum(values) / len(values)),
+                    ('Максимум', max(values))
+                ]
+                for stat_name, stat_val in stats:
+                    sheet_analytics.cell(row=current_row, column=1, value=stat_name).border = thin_border
+                    cell = sheet_analytics.cell(row=current_row, column=2, value=stat_val)
+                    cell.border = thin_border
+                    cell.number_format = '#,##0.##'
+                    cell.alignment = center_align
+                    current_row += 1
+            
+            current_row += 2
+        
+        # Анализ по текстовым колонкам (группировка)
+        text_cols = [c for c in columns if not any(isinstance(r.get(c), (int, float)) for r in rows[:10])]
+        
+        for col_name in text_cols[:2]:  # Максимум 2 текстовые колонки
+            cell = sheet_analytics.cell(row=current_row, column=1, value=f'Группировка по: {col_name}')
+            cell.font = Font(name='Arial', size=12, bold=True, color='2ECC71')
+            current_row += 1
+            
+            # Заголовки
+            group_headers = [col_name, 'Количество', 'Процент']
+            for idx, h in enumerate(group_headers, 1):
+                cell = sheet_analytics.cell(row=current_row, column=idx, value=h)
+                cell.font = header_font
+                cell.fill = header_fill
+                cell.alignment = header_align
+                cell.border = thin_border
+            current_row += 1
+            
+            # Группируем
+            groups = defaultdict(int)
+            for row in rows:
+                val = row.get(col_name)
+                if val:
+                    groups[str(val)] += 1
+            
+            total = sum(groups.values())
+            for group_name, count in sorted(groups.items(), key=lambda x: -x[1])[:10]:  # Топ-10
+                sheet_analytics.cell(row=current_row, column=1, value=group_name).border = thin_border
+                cell = sheet_analytics.cell(row=current_row, column=2, value=count)
+                cell.border = thin_border
+                cell.alignment = center_align
+                percent = (count / total * 100) if total > 0 else 0
+                cell = sheet_analytics.cell(row=current_row, column=3, value=percent)
+                cell.border = thin_border
+                cell.number_format = '0.0"%"'
+                cell.alignment = center_align
+                current_row += 1
+            
+            current_row += 2
+        
+        # Ширина колонок
+        sheet_analytics.column_dimensions['A'].width = 30
+        sheet_analytics.column_dimensions['B'].width = 15
+        sheet_analytics.column_dimensions['C'].width = 15
+        sheet_analytics.column_dimensions['D'].width = 15
+        
+        # ═══════════════════════════════════════════════════════
+        #  ЛИСТ 3: СТАТИСТИКА
+        # ═══════════════════════════════════════════════════════
+        sheet_stats = workbook.create_sheet('Статистика')
+        
+        cell = sheet_stats.cell(row=1, column=1, value='ОБЩАЯ СТАТИСТИКА')
+        cell.font = title_font
+        sheet_stats.merge_cells('A1:B1')
+        
+        current_row = 3
+        stats_data = [
+            ('Всего записей', len(rows)),
+            ('Дата формирования', datetime.now().strftime('%d.%m.%Y %H:%M')),
+        ]
+        
+        for label, value in stats_data:
+            sheet_stats.cell(row=current_row, column=1, value=label).font = Font(bold=True)
+            sheet_stats.cell(row=current_row, column=2, value=value)
+            current_row += 1
+        
+        sheet_stats.column_dimensions['A'].width = 30
+        sheet_stats.column_dimensions['B'].width = 25
+
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
 
 
 def _pdf_bytes(columns: list[str], rows: list[dict]) -> bytes:
-    from PySide6.QtCore import QBuffer, QIODevice, QRectF, QSizeF
-    from PySide6.QtGui import QFont, QPainter, QPdfWriter
-    from PySide6.QtWidgets import QApplication
-    from PySide6.QtGui import QTextDocument
+    """Экспорт в PDF в стиле приложения (зелёный акцент, читаемые цвета)."""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.units import mm
+    from reportlab.lib.colors import HexColor
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    import io, os
 
-    if QApplication.instance() is None:
-        raise ServiceError("Для экспорта в PDF требуется графическая сессия приложения")
-    header = "".join(f"<th>{html.escape(column)}</th>" for column in columns)
-    body = "".join(
-        "<tr>" + "".join(f"<td>{html.escape(_csv_value(row.get(column)))}</td>" for column in columns) + "</tr>"
-        for row in rows
-    )
-    document = QTextDocument()
-    document.setDefaultFont(QFont("Arial", 9))
-    document.setHtml(
-        "<html><head><meta charset='utf-8'><style>"
-        "table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:4px}"
-        "th{background:#e8ede4}tr{page-break-inside:avoid}"
-        "</style></head><body><table><thead><tr>"
-        + header + "</tr></thead><tbody>" + body + "</tbody></table></body></html>"
-    )
-    buffer = QBuffer()
-    if not buffer.open(QIODevice.OpenModeFlag.WriteOnly):
-        raise ServiceError("Не удалось подготовить PDF для записи")
-    writer = QPdfWriter(buffer)
-    writer.setResolution(96)
-    page_width, page_height = writer.width(), writer.height()
-    document.setPageSize(QSizeF(page_width, page_height))
-    painter = QPainter(writer)
-    if not painter.isActive():
-        buffer.close()
-        raise ServiceError("Не удалось сформировать PDF")
-    try:
-        for page in range(document.pageCount()):
-            if page:
-                writer.newPage()
-            painter.save()
-            painter.translate(0, -page * page_height)
-            document.drawContents(painter, QRectF(0, page * page_height, page_width, page_height))
-            painter.restore()
-    finally:
-        painter.end()
-    result = bytes(buffer.data())
-    buffer.close()
+    # Регистрация кириллического шрифта
+    font_name = 'Helvetica'
+    font_paths = [
+        'C:/Windows/Fonts/arial.ttf', 'C:/Windows/Fonts/ARIAL.TTF',
+        '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+    ]
+    for fp in font_paths:
+        if os.path.exists(fp):
+            try:
+                pdfmetrics.registerFont(TTFont('Cyr', fp))
+                pdfmetrics.registerFont(TTFont('Cyr-Bold', fp))
+                font_name = 'Cyr'
+                break
+            except Exception:
+                pass
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15*mm, rightMargin=15*mm,
+                            topMargin=15*mm, bottomMargin=15*mm)
+
+    ACCENT = HexColor('#2ecc71')
+    TEXT_DARK = HexColor('#1e1e2e')
+    ROW1 = HexColor('#f0f4f0')
+    ROW2 = HexColor('#ffffff')
+    BORDER = HexColor('#dddddd')
+    HEAD_TEXT = HexColor('#ffffff')
+
+    header_style = ParagraphStyle('H', fontName=f'{font_name}-Bold', fontSize=8,
+                                   textColor=HEAD_TEXT, alignment=1)
+    cell_style = ParagraphStyle('C', fontName=font_name, fontSize=8, textColor=TEXT_DARK)
+    cell_center = ParagraphStyle('CC', parent=cell_style, alignment=1)
+
+    story = []
+    story.append(Spacer(1, 5 * mm))
+
+    # Заголовок таблицы
+    hdr = [Paragraph(str(c), header_style) for c in columns]
+    table_data = [hdr]
+
+    # Строки данных
+    for row in rows:
+        table_data.append([
+            Paragraph(str(_csv_value(row.get(col))), cell_center) for col in columns
+        ])
+
+    col_count = len(columns)
+    col_widths = [(170 * mm) // col_count] * col_count
+    t = Table(table_data, colWidths=col_widths, repeatRows=1)
+
+    style_cmds = [
+        ('FONTNAME', (0, 0), (-1, 0), f'{font_name}-Bold'),
+        ('FONTSIZE', (0, 0), (-1, -1), 8),
+        ('TEXTCOLOR', (0, 0), (-1, 0), HEAD_TEXT),
+        ('BACKGROUND', (0, 0), (-1, 0), ACCENT),
+        ('TEXTCOLOR', (0, 1), (-1, -1), TEXT_DARK),
+        ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('BOX', (0, 0), (-1, -1), 0.5, BORDER),
+        ('INNERGRID', (0, 0), (-1, -1), 0.3, BORDER),
+        ('TOPPADDING', (0, 0), (-1, -1), 4),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+    ]
+    for i in range(1, len(table_data)):
+        bg = ROW1 if i % 2 == 1 else ROW2
+        style_cmds.append(('BACKGROUND', (0, i), (-1, i), bg))
+    t.setStyle(TableStyle(style_cmds))
+    story.append(t)
+
+    doc.build(story)
+    result = buf.getvalue()
+    buf.close()
     if not result.startswith(b"%PDF-"):
         raise ServiceError("PDF не был сформирован")
     return result
@@ -847,6 +1060,40 @@ def paginate_records(records: list[dict], page: int, page_size: int) -> tuple[li
     current_page = min(max(page, 0), page_count - 1)
     start = current_page * page_size
     return records[start:start + page_size], page_count
+
+
+def generate_full_report(session: Optional[Session], report_type: str, output_path: str) -> list[str]:
+    """Генерирует полноценный отчёт с графиками и аналитикой через reports.py."""
+    session = require_user(session)
+    import sys
+    from pathlib import Path
+    
+    # Добавляем путь к reports.py
+    reports_path = Path(__file__).parent / 'reports.py'
+    if not reports_path.exists():
+        raise ServiceError("Модуль reports.py не найден")
+    
+    # Импортируем и запускаем генерацию
+    sys.path.insert(0, str(Path(__file__).parent))
+    try:
+        import reports
+        
+        if report_type == 'statistical':
+            report = reports.StatisticalReport()
+            report.generate_report(output_path)
+        elif report_type == 'detailed_routes':
+            report = reports.DetailedReport(report_type='routes')
+            report.generate_report(output_path)
+        elif report_type == 'detailed_tours':
+            report = reports.DetailedReport(report_type='tours')
+            report.generate_report(output_path)
+        else:
+            raise ServiceError(f"Неизвестный тип отчёта: {report_type}")
+        
+        AuditRepo.log("Генерация отчёта", "Успех", session.user_id, output_path, f"Тип: {report_type}")
+        return [output_path]
+    except Exception as e:
+        raise ServiceError(f"Ошибка генерации отчёта: {e}")
 
 
 def export_data(
