@@ -1215,31 +1215,24 @@ def paginate_records(records: list[dict], page: int, page_size: int) -> tuple[li
 def generate_full_report(session: Optional[Session], report_type: str, output_path: str) -> list[str]:
     """Генерирует полноценный отчёт с графиками и аналитикой через reports.py."""
     session = require_user(session)
-    import sys
-    from pathlib import Path
-    
-    # Добавляем путь к reports.py
-    reports_path = Path(__file__).parent / 'reports.py'
-    if not reports_path.exists():
-        raise ServiceError("Модуль reports.py не найден")
-    
-    # Импортируем и запускаем генерацию
-    sys.path.insert(0, str(Path(__file__).parent))
+    # reports.py входит в сборку PyInstaller (--onefile) как модуль: файла на диске рядом
+    # с программой может не быть, поэтому проверяем наличие модуля, а не файла.
     try:
         import reports
-        
+    except ImportError as exc:
+        raise ServiceError(f"Модуль отчётов недоступен: {exc}")
+    try:
         if report_type == 'statistical':
             report = reports.StatisticalReport()
-            report.generate_report(output_path)
         elif report_type == 'detailed_routes':
             report = reports.DetailedReport(report_type='routes')
-            report.generate_report(output_path)
         elif report_type == 'detailed_tours':
             report = reports.DetailedReport(report_type='tours')
-            report.generate_report(output_path)
         else:
             raise ServiceError(f"Неизвестный тип отчёта: {report_type}")
-        
+        if report.generate_report(output_path) is False:
+            raise ServiceError("Не удалось собрать данные для отчёта")
+
         AuditRepo.log("Генерация отчёта", "Успех", session.user_id, output_path, f"Тип: {report_type}")
         return [output_path]
     except Exception as e:

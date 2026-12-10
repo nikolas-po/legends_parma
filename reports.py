@@ -42,19 +42,11 @@ import matplotlib.pyplot as plt
 PROJECT_ROOT = Path(__file__).parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from dotenv import load_dotenv
-load_dotenv(PROJECT_ROOT / '.env')
-
 import mysql.connector
 
-DB_CONFIG = {
-    'host': os.getenv('LP_DB_HOST', '127.0.0.1'),
-    'port': int(os.getenv('LP_DB_PORT', '3306')),
-    'database': os.getenv('LP_DB_NAME', 'legends_parma'),
-    'user': os.getenv('LP_DB_USER', 'root'),
-    'password': os.getenv('LP_DB_PASSWORD', ''),
-    'use_pure': True,
-}
+# Настройки подключения — те же, что у основного приложения (config.py):
+# в собранном EXE .env лежит в %LOCALAPPDATA%\LegendsParma, а не рядом с модулем.
+from config import DB_CONFIG
 
 
 # ─── Цвета: акцент приложения + читаемые текстовые цвета ───
