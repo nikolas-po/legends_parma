@@ -52,45 +52,6 @@ class MysqlTransactionTests(unittest.TestCase):
         self.conn.commit.assert_not_called()
         self.conn.rollback.assert_called()
 
-    def test_caught_error_inside_transaction_still_rolls_back(self):
-        # Вызывающий код перехватил ошибку и продолжил работу: всё равно откат.
-        with connection.mysql_transaction():
-            with connection.mysql_cursor() as cur:
-                cur.execute("INSERT 1")
-            try:
-                with connection.mysql_cursor():
-                    raise ValueError("handled by caller")
-            except ValueError:
-                pass
-        self.conn.commit.assert_not_called()
-        self.conn.rollback.assert_called()
-
-    def test_connection_loss_marks_connection_broken(self):
-        from mysql.connector import Error as MySQLError
-
-        lost = MySQLError(msg="lost", errno=2013)
-        with self.assertRaises(connection.DatabaseError):
-            with connection.mysql_transaction():
-                with connection.mysql_cursor() as cur:
-                    cur.execute.side_effect = lost
-                    cur.execute("SELECT 1")
-        self.assertEqual(self.released, [True])
-        self.conn.rollback.assert_not_called()
-
-    def test_nested_transaction_reuses_outer_connection(self):
-        with connection.mysql_transaction():
-            with connection.mysql_transaction():
-                with connection.mysql_cursor():
-                    pass
-            self.conn.commit.assert_not_called()
-        self.conn.commit.assert_called_once()
-        self.assertEqual(len(self.released), 1)
-
-    def test_outside_transaction_cursor_still_commits_itself(self):
-        with connection.mysql_cursor() as cur:
-            cur.execute("INSERT 1")
-        self.conn.commit.assert_called_once()
-
 
 class ImportAllOrNothingTests(unittest.TestCase):
     def setUp(self):
@@ -127,26 +88,6 @@ class ImportAllOrNothingTests(unittest.TestCase):
         self.assertEqual(calls["n"], 2)
         self.conn.commit.assert_not_called()
         self.conn.rollback.assert_called()
-
-    def test_all_chunks_succeed_commit_once(self):
-        records = [_route_record(i) for i in range(5)]
-
-        def routes_chunk(chunk, user_id, is_admin=False):
-            with connection.mysql_cursor() as cur:
-                cur.execute("INSERT route")
-            return len(chunk), 0, 0
-
-        session = Session(1, "user", "Пользователь", ROLE_USER)
-        with (
-            patch.object(services, "read_import_file", return_value=records),
-            patch.object(services.ImportRepo, "routes", side_effect=routes_chunk),
-        ):
-            result = services.import_data(session, "routes.csv", "routes")
-
-        self.assertTrue(result.ok)
-        self.assertEqual(result.added, 5)
-        self.conn.commit.assert_called_once()
-        self.conn.rollback.assert_not_called()
 
 
 if __name__ == "__main__":

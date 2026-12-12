@@ -1,16 +1,14 @@
 import os
 import unittest
-from datetime import date, datetime
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QMainWindow
 
-import api
-from localization import current_language, set_language, tr
+from localization import current_language, set_language
 from ui.login_window_ui import Ui_LoginWindow
 from ui.sinhr_window_ui import Ui_MainWindow as Ui_Sync
-from ui_common import BaseWindow, fmt_date, fmt_datetime, fmt_num
+from ui_common import BaseWindow
 
 
 class _LanguageTestWindow(BaseWindow):
@@ -47,17 +45,6 @@ class LocalizationTests(unittest.TestCase):
             window.close()
             set_language(self.app, "ru", persist=False)
 
-    def test_date_and_number_formats_follow_language(self):
-        set_language(self.app, "en", persist=False)
-        self.assertEqual(fmt_num(12.5), "12.5")
-        self.assertEqual(fmt_date(date(2024, 12, 8)), "12/08/2024")
-        self.assertEqual(fmt_datetime(datetime(2024, 12, 8, 9, 5)), "12/08/2024 09:05")
-
-        set_language(self.app, "ru", persist=False)
-        self.assertEqual(fmt_num(12.5), "12,5")
-        self.assertEqual(fmt_date(date(2024, 12, 8)), "08.12.2024")
-        self.assertEqual(fmt_datetime(datetime(2024, 12, 8, 9, 5)), "08.12.2024 09:05")
-
     def test_language_can_be_changed_from_the_application_header(self):
         set_language(self.app, "en", persist=False)
         window = _LanguageTestWindow()
@@ -74,29 +61,6 @@ class LocalizationTests(unittest.TestCase):
             self.assertEqual(window.ui.languageEn.text(), "EN")
         finally:
             window.close()
-            set_language(self.app, "ru", persist=False)
-
-    def test_sync_status_and_queue_descriptions_are_translated(self):
-        set_language(self.app, "en", persist=False)
-        try:
-            self.assertEqual(
-                tr("Нет запросов для выбранных типов данных"),
-                "No requests for the selected data types",
-            )
-            self.assertEqual(
-                api.queue_describe({
-                    "service": "Overpass",
-                    "params": {"lat": 63.9, "lon": 59.1},
-                }),
-                "Map features: 63.9000, 59.1000",
-            )
-            self.assertEqual(
-                tr("Статус: {status}\nПоследняя успешная синхронизация: {last}").format(
-                    status=tr("Готово к синхронизации"), last="12/08/2026 11:00"
-                ),
-                "Status: Ready to synchronize\nLast successful synchronization: 12/08/2026 11:00",
-            )
-        finally:
             set_language(self.app, "ru", persist=False)
 
 

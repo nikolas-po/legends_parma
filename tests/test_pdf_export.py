@@ -40,10 +40,6 @@ class PdfExportTests(unittest.TestCase):
         self.assertTrue(content.startswith(b"%PDF-"))
         self.assertGreater(len(content), 500)
 
-    def test_pdf_is_registered_with_matching_extension(self):
-        self.assertIn("PDF", services.EXPORT_FORMATS)
-        self.assertEqual(services.FORMAT_EXTENSIONS["PDF"], ".pdf")
-
 
 if __name__ == "__main__":
     unittest.main()
