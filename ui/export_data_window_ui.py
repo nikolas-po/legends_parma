@@ -3,7 +3,7 @@
 ################################################################################
 ## Form generated from reading UI file 'export_data_window.ui'
 ##
-## Created by: Qt User Interface Compiler version 6.9.0
+## Created by: Qt User Interface Compiler version 6.12.1
 ##
 ## WARNING! All changes made in this file will be lost when recompiling UI file!
 ################################################################################
@@ -512,80 +512,69 @@ class Ui_MainWindow(object):
 
         self.formLayout.addWidget(self.errorBanner)
 
-        # Секция отчётов
         self.reportSection = QFrame(self.formCard)
         self.reportSection.setObjectName(u"reportSection")
-        # Без жёстких стилей — используем тему приложения
-        
+        self.reportSection.setFrameShape(QFrame.Shape.StyledPanel)
         self.reportLayout = QVBoxLayout(self.reportSection)
         self.reportLayout.setObjectName(u"reportLayout")
-        self.reportLayout.setSpacing(10)
-        self.reportLayout.setContentsMargins(15, 15, 15, 15)
-        
-        # Заголовок
         self.lbl_report_title = QLabel(self.reportSection)
         self.lbl_report_title.setObjectName(u"lbl_report_title")
-        self.lbl_report_title.setText(QCoreApplication.translate("MainWindow", u"\u0413\u0435\u043d\u0435\u0440\u0430\u0446\u0438\u044f \u043e\u0442\u0447\u0451\u0442\u043e\u0432", None))
-        # Без жёсткого цвета — используем цвет текста темы
-        self.lbl_report_title.setStyleSheet(u"QLabel#lbl_report_title { font-size: 12pt; font-weight: bold; }")
+
         self.reportLayout.addWidget(self.lbl_report_title)
-        
-        # Тип отчёта
+
         self.reportTypeLayout = QHBoxLayout()
         self.reportTypeLayout.setObjectName(u"reportTypeLayout")
-        
         self.lbl_report_type = QLabel(self.reportSection)
         self.lbl_report_type.setObjectName(u"lbl_report_type")
-        self.lbl_report_type.setText(QCoreApplication.translate("MainWindow", u"\u0422\u0438\u043f \u043e\u0442\u0447\u0451\u0442\u0430:", None))
         self.lbl_report_type.setMinimumSize(QSize(100, 0))
-        # Без жёсткого цвета
+
         self.reportTypeLayout.addWidget(self.lbl_report_type)
-        
+
         self.cmb_report_type = QComboBox(self.reportSection)
+        self.cmb_report_type.addItem("")
+        self.cmb_report_type.addItem("")
+        self.cmb_report_type.addItem("")
         self.cmb_report_type.setObjectName(u"cmb_report_type")
-        self.cmb_report_type.addItem(QCoreApplication.translate("MainWindow", u"\u0421\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u0447\u0435\u0441\u043a\u0438\u0439 \u043e\u0442\u0447\u0451\u0442", None))
-        self.cmb_report_type.addItem(QCoreApplication.translate("MainWindow", u"\u0414\u0435\u0442\u0430\u043b\u044c\u043d\u044b\u0439 \u043e\u0442\u0447\u0451\u0442 \u043f\u043e \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0430\u043c", None))
-        self.cmb_report_type.addItem(QCoreApplication.translate("MainWindow", u"\u0414\u0435\u0442\u0430\u043b\u044c\u043d\u044b\u0439 \u043e\u0442\u0447\u0451\u0442 \u043f\u043e \u0442\u0443\u0440\u0430\u043c", None))
+
         self.reportTypeLayout.addWidget(self.cmb_report_type)
-        
+
+
         self.reportLayout.addLayout(self.reportTypeLayout)
-        
-        # Формат
+
         self.reportFormatLayout = QHBoxLayout()
         self.reportFormatLayout.setObjectName(u"reportFormatLayout")
-        
         self.lbl_report_format = QLabel(self.reportSection)
         self.lbl_report_format.setObjectName(u"lbl_report_format")
-        self.lbl_report_format.setText(QCoreApplication.translate("MainWindow", u"\u0424\u043e\u0440\u043c\u0430\u0442:", None))
         self.lbl_report_format.setMinimumSize(QSize(100, 0))
-        # Без жёсткого цвета
+
         self.reportFormatLayout.addWidget(self.lbl_report_format)
-        
+
         self.cmb_report_format = QComboBox(self.reportSection)
+        self.cmb_report_format.addItem("")
+        self.cmb_report_format.addItem("")
         self.cmb_report_format.setObjectName(u"cmb_report_format")
-        self.cmb_report_format.addItem(QCoreApplication.translate("MainWindow", u"PDF", None))
-        self.cmb_report_format.addItem(QCoreApplication.translate("MainWindow", u"Excel (3 \u043b\u0438\u0441\u0442\u0430)", None))
+
         self.reportFormatLayout.addWidget(self.cmb_report_format)
-        
+
+
         self.reportLayout.addLayout(self.reportFormatLayout)
-        
-        # Кнопка генерации
+
         self.reportButtonLayout = QHBoxLayout()
         self.reportButtonLayout.setObjectName(u"reportButtonLayout")
-        
-        self.reportSpacer = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.reportSpacer = QSpacerItem(0, 0, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+
         self.reportButtonLayout.addItem(self.reportSpacer)
-        
+
         self.btn_generate_report = QPushButton(self.reportSection)
         self.btn_generate_report.setObjectName(u"btn_generate_report")
         self.btn_generate_report.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.btn_generate_report.setText(QCoreApplication.translate("MainWindow", u"\u0421\u0433\u0435\u043d\u0435\u0440\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u043e\u0442\u0447\u0451\u0442", None))
-        # Зелёная кнопка — работает в любой теме
-        self.btn_generate_report.setStyleSheet(u"QPushButton#btn_generate_report { background-color: #2ecc71; color: white; border: none; padding: 8px 20px; font-size: 10pt; border-radius: 4px; font-weight: bold; } QPushButton#btn_generate_report:hover { background-color: #27ae60; } QPushButton#btn_generate_report:pressed { background-color: #229954; }")
+
         self.reportButtonLayout.addWidget(self.btn_generate_report)
-        
+
+
         self.reportLayout.addLayout(self.reportButtonLayout)
-        
+
+
         self.formLayout.addWidget(self.reportSection)
 
 
@@ -693,11 +682,24 @@ class Ui_MainWindow(object):
         self.lbl_path.setText(QCoreApplication.translate("MainWindow", u"\u041f\u0443\u0442\u044c \u043a \u0444\u0430\u0439\u043b\u0443", None))
         self.inputPath.setPlaceholderText(QCoreApplication.translate("MainWindow", u"\u0423\u043a\u0430\u0436\u0438\u0442\u0435 \u043f\u0443\u0442\u044c \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0438\u044f...", None))
         self.btn_browse.setText(QCoreApplication.translate("MainWindow", u"\u041e\u0431\u0437\u043e\u0440...", None))
-        self.btn_generate_report.setText(QCoreApplication.translate("MainWindow", u"\u041e\u0442\u0447\u0451\u0442\u044b", None))
         self.btn_export.setText(QCoreApplication.translate("MainWindow", u"\u042d\u043a\u0441\u043f\u043e\u0440\u0442\u0438\u0440\u043e\u0432\u0430\u0442\u044c", None))
         self.progressExport.setFormat(QCoreApplication.translate("MainWindow", u"\u0412\u044b\u043f\u043e\u043b\u043d\u044f\u0435\u0442\u0441\u044f \u044d\u043a\u0441\u043f\u043e\u0440\u0442\u2026", None))
         self.lbl_success.setText(QCoreApplication.translate("MainWindow", u"\u042d\u043a\u0441\u043f\u043e\u0440\u0442 \u0443\u0441\u043f\u0435\u0448\u043d\u043e \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043d", None))
         self.lbl_error.setText(QCoreApplication.translate("MainWindow", u"\u041e\u0448\u0438\u0431\u043a\u0430 \u0434\u043e\u0441\u0442\u0443\u043f\u0430 \u0438\u043b\u0438 \u043d\u0435\u0442 \u043c\u0435\u0441\u0442\u0430 \u043d\u0430 \u0434\u0438\u0441\u043a\u0435", None))
+        self.reportSection.setStyleSheet(QCoreApplication.translate("MainWindow", u"QFrame { background-color: #F8F9FA; border: 1px solid #D4CBBE; border-radius: 4px; margin-top: 15px; padding: 15px; }", None))
+        self.lbl_report_title.setText(QCoreApplication.translate("MainWindow", u"\u0413\u0435\u043d\u0435\u0440\u0430\u0446\u0438\u044f \u043e\u0442\u0447\u0451\u0442\u043e\u0432", None))
+        self.lbl_report_title.setStyleSheet(QCoreApplication.translate("MainWindow", u"font-size: 12pt; font-weight: bold; color: #2C2A26;", None))
+        self.lbl_report_type.setText(QCoreApplication.translate("MainWindow", u"\u0422\u0438\u043f \u043e\u0442\u0447\u0451\u0442\u0430:", None))
+        self.cmb_report_type.setItemText(0, QCoreApplication.translate("MainWindow", u"\u0421\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u0447\u0435\u0441\u043a\u0438\u0439 \u043e\u0442\u0447\u0451\u0442", None))
+        self.cmb_report_type.setItemText(1, QCoreApplication.translate("MainWindow", u"\u0414\u0435\u0442\u0430\u043b\u044c\u043d\u044b\u0439 \u043e\u0442\u0447\u0451\u0442 \u043f\u043e \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u0430\u043c", None))
+        self.cmb_report_type.setItemText(2, QCoreApplication.translate("MainWindow", u"\u0414\u0435\u0442\u0430\u043b\u044c\u043d\u044b\u0439 \u043e\u0442\u0447\u0451\u0442 \u043f\u043e \u0442\u0443\u0440\u0430\u043c", None))
+
+        self.lbl_report_format.setText(QCoreApplication.translate("MainWindow", u"\u0424\u043e\u0440\u043c\u0430\u0442:", None))
+        self.cmb_report_format.setItemText(0, QCoreApplication.translate("MainWindow", u"PDF", None))
+        self.cmb_report_format.setItemText(1, QCoreApplication.translate("MainWindow", u"Excel (3 \u043b\u0438\u0441\u0442\u0430)", None))
+
+        self.btn_generate_report.setText(QCoreApplication.translate("MainWindow", u"\u0421\u0433\u0435\u043d\u0435\u0440\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u043e\u0442\u0447\u0451\u0442", None))
+        self.btn_generate_report.setStyleSheet(QCoreApplication.translate("MainWindow", u"QPushButton { background-color: #2ecc71; color: white; border: none; padding: 8px 20px; font-size: 10pt; border-radius: 4px; font-weight: bold; } QPushButton:hover { background-color: #27ae60; } QPushButton:pressed { background-color: #229954; }", None))
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_8), QCoreApplication.translate("MainWindow", u"\u041a\u0430\u0442\u0430\u043b\u043e\u0433 \u043c\u0430\u0440\u0448\u0440\u0443\u0442\u043e\u0432", None))
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_9), QCoreApplication.translate("MainWindow", u"\u0422\u0443\u0440\u044b", None))
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_10), QCoreApplication.translate("MainWindow", u"\u0418\u043c\u043f\u043e\u0440\u0442 \u0438 \u044d\u043a\u0441\u043f\u043e\u0440\u0442", None))

@@ -3,7 +3,7 @@
 ################################################################################
 ## Form generated from reading UI file 'tour_card_window.ui'
 ##
-## Created by: Qt User Interface Compiler version 6.9.0
+## Created by: Qt User Interface Compiler version 6.12.1
 ##
 ## WARNING! All changes made in this file will be lost when recompiling UI file!
 ################################################################################
@@ -534,13 +534,13 @@ class Ui_MainWindow(object):
         self.lbl_routes_section_title.setProperty(u"styleClass", QCoreApplication.translate("MainWindow", u"sectionTitle", None))
         self.lbl_routes_section_title.setText(QCoreApplication.translate("MainWindow", u"\u041c\u0410\u0420\u0428\u0420\u0423\u0422\u042b \u0422\u0423\u0420\u0410", None))
         ___qtablewidgetitem = self.routesTable.horizontalHeaderItem(0)
-        ___qtablewidgetitem.setText(QCoreApplication.translate("MainWindow", u"\u041d\u0430\u0437\u0432\u0430\u043d\u0438\u0435", None));
+        ___qtablewidgetitem.setText(QCoreApplication.translate("MainWindow", u"\u041d\u0430\u0437\u0432\u0430\u043d\u0438\u0435", None))
         ___qtablewidgetitem1 = self.routesTable.horizontalHeaderItem(1)
-        ___qtablewidgetitem1.setText(QCoreApplication.translate("MainWindow", u"\u0422\u0438\u043f", None));
+        ___qtablewidgetitem1.setText(QCoreApplication.translate("MainWindow", u"\u0422\u0438\u043f", None))
         ___qtablewidgetitem2 = self.routesTable.horizontalHeaderItem(2)
-        ___qtablewidgetitem2.setText(QCoreApplication.translate("MainWindow", u"\u041a\u043c", None));
+        ___qtablewidgetitem2.setText(QCoreApplication.translate("MainWindow", u"\u041a\u043c", None))
         ___qtablewidgetitem3 = self.routesTable.horizontalHeaderItem(3)
-        ___qtablewidgetitem3.setText(QCoreApplication.translate("MainWindow", u"\u0427", None));
+        ___qtablewidgetitem3.setText(QCoreApplication.translate("MainWindow", u"\u0427", None))
         self.lbl_desc_section_title.setProperty(u"styleClass", QCoreApplication.translate("MainWindow", u"sectionTitle", None))
         self.lbl_desc_section_title.setText(QCoreApplication.translate("MainWindow", u"\u041e\u041f\u0418\u0421\u0410\u041d\u0418\u0415", None))
         self.lbl_desc_text.setText(QCoreApplication.translate("MainWindow", u"\u0413\u0440\u0443\u043f\u043f\u043e\u0432\u043e\u0439 \u0432\u044b\u0445\u043e\u0434 \u043d\u0430 \u041c\u0430\u043d\u0430\u0440\u0430\u0433\u0443. \u0421\u0431\u043e\u0440 \u0443 \u0431\u0430\u0437\u044b \u00ab\u0416\u0435\u043b\u0430\u043d\u043d\u0430\u044f\u00bb.", None))

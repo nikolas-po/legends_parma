@@ -1,25 +1,18 @@
 """Легенды Пармы: окна приложения и точка входа."""
 from __future__ import annotations
 
-import ctypes
 import functools
 import json
 import logging
 import math
 import os
 import re
-import shutil
-import subprocess
 import sys
 import traceback
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, Optional
-
-# Идентификатор приложения для Windows (иконка в панели задач)
-if sys.platform == "win32":
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("LegendsParma.App.1")
 
 from PySide6.QtCore import (
     QDate,
@@ -45,32 +38,39 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QBoxLayout,
     QApplication,
     QComboBox,
     QDialog,
     QFileDialog,
     QFrame,
     QGridLayout,
+    QHBoxLayout,
     QInputDialog,
     QLabel,
     QLineEdit,
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QTableWidgetItem,
+    QVBoxLayout,
     QWidget,
 )
 
 import api
 import qrcode
 import services
-from config import BASE_DIR, REGIONS, SOFT_DELETE_DAYS
-from localization import current_language, initialize_language, set_language, tr
+import config
+from config import DATA_DIR, REGIONS, SOFT_DELETE_DAYS
+from localization import current_language, initialize_language, set_language, tr, tr_fmt
 from connection import (
     AuditRepo,
     AdminStatsRepo,
+    ChangeQueueRepo,
     DatabaseError,
+    NotificationRepo,
     ReserveRepo,
     ReviewRepo,
     RouteRepo,
@@ -91,6 +91,9 @@ from services import (
     get_session,
 )
 from security import provisioning_uri
+import backup_scheduler
+import secrets_store
+from db_dialog import RETRY, SETTINGS, DbConnectionDialog, ask_after_connection_error
 from ui.add_review_window_ui import Ui_MainWindow as Ui_AddReview
 from ui.audit_log_window_ui import Ui_MainWindow as Ui_Audit
 from ui.create_route_window_ui import Ui_MainWindow as Ui_CreateRoute
@@ -463,7 +466,7 @@ class LoginWindow(ThemedWindow):
                 if "Структура базы данных не соответствует текущей версии приложения" in str(error):
                     self.show_error(error_text(error))
                     return
-                if confirm(self, f"{error}.\nДанные не изменены.", "Нет подключения к базе данных",
+                if confirm(self, tr_fmt("{error}.\nДанные не изменены.", error=error), "Нет подключения к базе данных",
                            yes="Повторить", no="Отмена"):
                     self.do_login()
                 return
@@ -682,6 +685,18 @@ ROUTE_FILTER_DEFAULTS: dict[str, Any] = {
 }
 
 
+def bind_combo_values(combo: Any, values: dict[str, str]) -> None:
+    """Привязывает значения словаря к элементам комбобокса по порядку подписей в .ui.
+
+    Подписи в английском интерфейсе переводятся, поэтому по тексту значение не находим — только по элементу.
+    """
+    labels = [combo.itemText(i) for i in range(combo.count())]
+    if len(labels) != len(values):
+        raise RuntimeError(f"В форме {len(labels)} вариантов, в словаре {len(values)}")
+    for index, value in enumerate(values.values()):
+        combo.setItemData(index, value)
+
+
 def route_filter_preferences(settings: Optional[QSettings] = None) -> dict[str, Any]:
     stored = (settings or QSettings()).value("filters/routes", {})
     if not isinstance(stored, dict):
@@ -835,9 +850,12 @@ class RouteDirectoryWindow(ListWindow):
         ui = self.ui
         session = get_session()
         self._routes: dict[int, dict] = {}
-        self._all_routes: list[dict] = []
+        self._page_routes: list[dict] = []   # только текущая страница: остальное читается из БД
+        self._total = 0
+        self._page_count = 1
         self._page = 0
         self._page_size = 100
+        self._query_key: Optional[tuple] = None
         self._pending_region = ""
         self._can_write = bool(session and not session.is_guest)
         self._previous_page = ui.btn_previous_page
@@ -892,7 +910,13 @@ class RouteDirectoryWindow(ListWindow):
         return RouteRepo.catalog(**filters)
 
     def reload(self) -> None:
-        self.load(self.fetch, self.show_routes, self.filters())
+        filters = self.filters()
+        key = tuple(sorted(filters.items()))
+        if key != self._query_key:
+            # Другие фильтры (в том числе поиск по таймеру) — начинаем с первой страницы
+            self._page = 0
+            self._query_key = key
+        self.load(self.fetch, self.show_routes, {**filters, "page": self._page, "page_size": self._page_size})
 
     def filters_changed(self) -> None:
         LAST_SELECTED_ROUTE_IDS.clear()
@@ -901,15 +925,18 @@ class RouteDirectoryWindow(ListWindow):
 
     def change_page(self, delta: int) -> None:
         self._page += delta
-        self.render_routes()
+        self.reload()
 
     def show_routes(self, data: dict) -> None:
         ui = self.ui
         self.update_regions(data["regions"])
-        self._all_routes = data["routes"]
-        self._routes = {r["id"]: r for r in self._all_routes}
+        self._page = data["page"]
+        self._page_count = data["page_count"]
+        self._total = data["total"]
+        self._page_routes = data["routes"]
+        self._routes = {r["id"]: r for r in self._page_routes}
         self.render_routes()
-        if not self._all_routes:
+        if not self._total:
             filtered = any(self.filters().values())
             ui.lblEmptyTitle.setText(tr("Ничего не найдено" if filtered else "Маршрутов пока нет"))
             ui.lblEmptySub.setText(
@@ -924,10 +951,8 @@ class RouteDirectoryWindow(ListWindow):
 
     def render_routes(self) -> None:
         ui = self.ui
-        routes, page_count = services.paginate_records(
-            self._all_routes, self._page, self._page_size
-        )
-        self._page = min(max(self._page, 0), page_count - 1)
+        routes = self._page_routes
+        page_count = self._page_count
         rows = []
         if not routes:
             ui.footerLabel.setText(tr("Показано 0 из 0"))
@@ -940,7 +965,7 @@ class RouteDirectoryWindow(ListWindow):
         end = start + len(routes) - 1
         ui.footerLabel.setText(
             tr("Показано {start}–{end} из {total} · Страница {page} из {pages}").format(
-                start=start, end=end, total=len(self._all_routes),
+                start=start, end=end, total=self._total,
                 page=self._page + 1, pages=page_count,
             )
         )
@@ -1008,7 +1033,7 @@ class RouteDirectoryWindow(ListWindow):
         ui.lbl_name.setText(f"{tr('Название')}: {route['name'] if route else '—'}")
         ui.lbl_type.setText(f"{tr('Тип')}: {tr(route['route_type']) if route else '—'}")
         ui.lbl_length.setText(
-            f"{tr('Протяжённость')}: {fmt_num(route['distance_km']) + ' км' if route else '—'}"
+            f"{tr('Протяжённость')}: {tr_fmt('{km} км', km=fmt_num(route['distance_km'])) if route else '—'}"
         )
         ui.btn_open.setEnabled(route is not None)
         deleted = bool(route and route["is_deleted"])
@@ -1046,13 +1071,15 @@ class RouteDirectoryWindow(ListWindow):
         else:
             if not confirm(
                 self,
-                f"Маршрут «{route['name']}» будет перемещён в корзину и удалён окончательно "
-                f"через {SOFT_DELETE_DAYS} дней. Продолжить?",
+                tr_fmt("Маршрут «{name}» будет перемещён в корзину и удалён окончательно через {days} дней. Продолжить?",
+                       name=route['name'], days=SOFT_DELETE_DAYS),
                 "Удаление маршрута",
             ):
                 return
-            services.delete_route(session, route)
-            info(self, "Маршрут перемещён в корзину")
+            if services.delete_route(session, route):
+                info(self, "Маршрут перемещён в корзину")
+            else:
+                info(self, QUEUED_ROUTE_DELETE_TEXT, "Сохранено на этом компьютере")
         self.reload()
 
 
@@ -1148,8 +1175,8 @@ class RouteCardWindow(BaseWindow):
         ui.lbl_route_title.setTextFormat(Qt.TextFormat.PlainText)
         ui.lbl_route_title.setText(route["name"] + (f" ({tr('удалён')})" if deleted else ""))
         ui.lbl_route_props.setText(
-            f"{tr(route['route_type'])} · {fmt_num(route['distance_km'])} км · "
-            f"{fmt_num(route['duration_h'])} ч · {route['region']}"
+            tr_fmt("{type} · {dist} км · {dur} ч · {region}", type=tr(route['route_type']),
+                   dist=fmt_num(route['distance_km']), dur=fmt_num(route['duration_h']), region=route['region'])
         )
         self.show_description()
         self.show_points(points)
@@ -1317,12 +1344,14 @@ class RouteCardWindow(BaseWindow):
             return
         if confirm(
             self,
-            f"Маршрут «{route['name']}» будет перемещён в корзину и удалён окончательно "
-            f"через {SOFT_DELETE_DAYS} дней. Продолжить?",
+            tr_fmt("Маршрут «{name}» будет перемещён в корзину и удалён окончательно через {days} дней. Продолжить?",
+                   name=route['name'], days=SOFT_DELETE_DAYS),
             "Удаление маршрута",
         ):
-            services.delete_route(session, route)
-            info(self, "Маршрут перемещён в корзину")
+            if services.delete_route(session, route):
+                info(self, "Маршрут перемещён в корзину")
+            else:
+                info(self, QUEUED_ROUTE_DELETE_TEXT, "Сохранено на этом компьютере")
             self.close()
 
     @guarded
@@ -1340,7 +1369,7 @@ class RouteCardWindow(BaseWindow):
         path = save_file(self, "Сохранить маршрут в GPX", f"{safe_file_name(route['name'])}.gpx",
                          "GPX (*.gpx)", write)
         if path:
-            info(self, f"Файл сохранён:\n{with_extension(path, '.gpx')}")
+            info(self, tr_fmt("Файл сохранён:\n{path}", path=with_extension(path, '.gpx')))
 
     @guarded
     def schedule_tour(self) -> None:
@@ -1457,10 +1486,11 @@ class CreateRouteWindow(BaseWindow):
         lst.blockSignals(True)
         lst.clear()
         for number, p in enumerate(self._points, 1):
-            lst.addItem(
-                f"{number}. {p['name']} — {p['latitude']:.6f}, {p['longitude']:.6f}, "
-                f"{p['altitude_m']:g} м, {p['reserve_name']}"
-            )
+            lst.addItem(tr_fmt(
+                "{number}. {name} — {lat:.6f}, {lon:.6f}, {alt:g} м, {reserve}",
+                number=number, name=p['name'], lat=p['latitude'], lon=p['longitude'],
+                alt=p['altitude_m'], reserve=p['reserve_name'],
+            ))
         lst.blockSignals(False)
         lst.setCurrentRow(select if 0 <= select < len(self._points) else -1)
         self.on_point_selected(lst.currentRow())
@@ -1527,7 +1557,7 @@ class CreateRouteWindow(BaseWindow):
         if not 0 <= row < len(self._points):
             return
         point = self._points[row]
-        if not confirm(self, f"Удалить точку «{point['name']}» из маршрута?", "Удаление точки"):
+        if not confirm(self, tr_fmt("Удалить точку «{name}» из маршрута?", name=point['name']), "Удаление точки"):
             return
         if point.get("id"):
             self._removed_point_ids.append(point["id"])
@@ -1569,10 +1599,13 @@ class CreateRouteWindow(BaseWindow):
             show_validation(self, errors, fields)
             return
         show_validation_reset(fields)
-        services.save_route(get_session(), self.route_id, data, self._points,
-                            tuple(self._removed_point_ids))
+        saved_id = services.save_route(get_session(), self.route_id, data, self._points,
+                                       tuple(self._removed_point_ids))
         self._dirty = False
-        info(self, "Маршрут сохранён")
+        if saved_id is None:
+            info(self, QUEUED_ROUTE_SAVE_TEXT, "Сохранено на этом компьютере")
+        else:
+            info(self, "Маршрут сохранён")
         self.close()
 
     def request_close(self) -> None:
@@ -1613,7 +1646,10 @@ class AddReviewWindow(BaseWindow):
             warn(self, "\n".join(f"• {m}" for m in exc.errors.values()))
             return
         mark_invalid(ui.input_review, False)
-        info(self, "Отзыв изменён" if changed else "Отзыв опубликован")
+        if changed is None:
+            info(self, QUEUED_REVIEW_TEXT, "Сохранено на этом компьютере")
+        else:
+            info(self, "Отзыв изменён" if changed else "Отзыв опубликован")
         self.close()
 
 
@@ -1724,7 +1760,7 @@ class CreateTourWindow(BaseWindow):
             if planned_index >= 0:
                 ui.comboStatus.setCurrentIndex(planned_index)
         selected: set[int] = {preselect_route_id} if preselect_route_id else set()
-        routes = RouteRepo.list()
+        routes = RouteRepo.list_for_picker()
         if tour_id is not None:
             tour = TourRepo.get(tour_id)
             if tour is None:
@@ -1777,9 +1813,12 @@ class CreateTourWindow(BaseWindow):
             return
         show_validation_reset(fields)
         was_new = self.tour_id is None
-        services.save_tour(get_session(), self.tour_id, ui.inputName.text(), start, end,
-                           status_id, route_ids)
-        info(self, "Тур запланирован" if was_new else "Тур сохранён")
+        saved_id = services.save_tour(get_session(), self.tour_id, ui.inputName.text(), start, end,
+                                      status_id, route_ids)
+        if saved_id is None:
+            info(self, QUEUED_TOUR_TEXT, "Сохранено на этом компьютере")
+        else:
+            info(self, "Тур запланирован" if was_new else "Тур сохранён")
         self.close()
 
 
@@ -1889,7 +1928,7 @@ class TourCardWindow(BaseWindow):
         )
         if cancelled is None:
             raise ServiceError("Статус «Отменён» не найден в справочнике")
-        if confirm(self, f"Отменить тур «{self._tour['name']}»?", "Отмена тура",
+        if confirm(self, tr_fmt("Отменить тур «{name}»?", name=self._tour['name']), "Отмена тура",
                    yes="Отменить тур", no="Назад"):
             services.change_tour_status(get_session(), self._tour, cancelled["id"], cancelled["name"])
             info(self, "Тур отменён")
@@ -1905,7 +1944,7 @@ class TourCardWindow(BaseWindow):
             return
         if confirm(
             self,
-            f"Удалить тур «{self._tour['name']}»?",
+            tr_fmt("Удалить тур «{name}»?", name=self._tour['name']),
             "Удаление тура",
             yes="Удалить",
             no="Назад",
@@ -2007,7 +2046,7 @@ class ImportMappingDialog(QDialog):
             if not self._combos[field].currentData()
         ]
         if missing:
-            warn(self, f"Нужно сопоставить обязательные поля: {', '.join(missing)}")
+            warn(self, tr_fmt("Нужно сопоставить обязательные поля: {fields}", fields=', '.join(missing)))
             return
         selected_sources = [
             str(combo.currentData()) for combo in self._combos.values() if combo.currentData()
@@ -2238,6 +2277,9 @@ class ExportWindow(ModeBarMixin, BaseWindow):
         ui.comboFormat.addItems(EXPORT_FORMATS)
         self.csv_encoding = ui.csvEncoding
         self.csv_delimiter = ui.csvDelimiter
+        # Значения привязываются к элементам (itemData): текст подписей переводится на английский, значения — нет.
+        bind_combo_values(self.csv_encoding, services.CSV_ENCODINGS)
+        bind_combo_values(self.csv_delimiter, services.CSV_DELIMITERS)
         self.csv_encoding_label = ui.lbl_csv_encoding
         self.csv_delimiter_label = ui.lbl_csv_delimiter
         self._loading_export_preferences = False
@@ -2284,19 +2326,9 @@ class ExportWindow(ModeBarMixin, BaseWindow):
         if saved.get("format"):
             self.ui.comboFormat.setCurrentText(saved["format"])
         if saved.get("encoding"):
-            self.csv_encoding.setCurrentText(
-                next(
-                    label for label, value in services.CSV_ENCODINGS.items()
-                    if value == saved["encoding"]
-                )
-            )
+            self.csv_encoding.setCurrentIndex(max(self.csv_encoding.findData(saved["encoding"]), 0))
         if saved.get("delimiter"):
-            self.csv_delimiter.setCurrentText(
-                next(
-                    label for label, value in services.CSV_DELIMITERS.items()
-                    if value == saved["delimiter"]
-                )
-            )
+            self.csv_delimiter.setCurrentIndex(max(self.csv_delimiter.findData(saved["delimiter"]), 0))
         self._loading_export_preferences = False
         self.format_changed()
         self.save_export_template()
@@ -2329,8 +2361,8 @@ class ExportWindow(ModeBarMixin, BaseWindow):
             {
                 "format": self.ui.comboFormat.currentText(),
                 "columns": columns,
-                "encoding": services.CSV_ENCODINGS[self.csv_encoding.currentText()],
-                "delimiter": services.CSV_DELIMITERS[self.csv_delimiter.currentText()],
+                "encoding": self.csv_encoding.currentData(),
+                "delimiter": self.csv_delimiter.currentData(),
                 "selected_only": self.selected_only.isChecked(),
             },
         )
@@ -2352,21 +2384,6 @@ class ExportWindow(ModeBarMixin, BaseWindow):
         if path:
             self.ui.inputPath.setText(self.with_extension(path))
 
-    @guarded
-    def browse_report_path(self) -> None:
-        """Выбрать путь сохранения отчёта."""
-        from PySide6.QtWidgets import QFileDialog
-        
-        format_type = self.ui.cmb_report_format.currentText()
-        ext = "*.pdf" if "PDF" in format_type else "*.xlsx"
-        
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Сохранить отчёт", "", f"Отчёт ({ext})"
-        )
-        
-        if path:
-            self.ui.input_report_path.setText(path)
-    
     @guarded
     def generate_report(self) -> None:
         """Сгенерировать отчёт."""
@@ -2415,10 +2432,10 @@ class ExportWindow(ModeBarMixin, BaseWindow):
             else:
                 services.generate_full_report(session, report_type, path)
             
-            info(self, f"Отчёт успешно сгенерирован:\n{path}", "Готово")
+            info(self, tr_fmt("Отчёт успешно сгенерирован:\n{path}", path=path), "Готово")
             
         except Exception as e:
-            fail(self, f"Ошибка генерации отчёта:\n{e}", "Ошибка")
+            fail(self, tr_fmt("Ошибка генерации отчёта:\n{error}", error=e), "Ошибка")
         finally:
             self.ui.btn_generate_report.setEnabled(True)
             self.ui.btn_generate_report.setText("Сгенерировать отчёт")
@@ -2439,7 +2456,7 @@ class ExportWindow(ModeBarMixin, BaseWindow):
             warn(self, "Указанная папка не существует. Выберите другое место.")
             return
         if Path(path).exists() and not confirm(
-            self, f"Файл «{Path(path).name}» уже существует. Заменить его?", "Файл существует",
+            self, tr_fmt("Файл «{name}» уже существует. Заменить его?", name=Path(path).name), "Файл существует",
             yes="Заменить", no="Отмена",
         ):
             return
@@ -2461,8 +2478,8 @@ class ExportWindow(ModeBarMixin, BaseWindow):
         filters = dict(LAST_ROUTE_FILTERS) if key == "routes" else None
         run_async(services.export_data, self.exported, get_session(), key, columns,
                   ui.comboFormat.currentText(), path, filters,
-                  services.CSV_DELIMITERS[self.csv_delimiter.currentText()],
-                  services.CSV_ENCODINGS[self.csv_encoding.currentText()],
+                  self.csv_delimiter.currentData(),
+                  self.csv_encoding.currentData(),
                   selected_ids)
 
     def exported(self, written: Optional[list], error: Optional[Exception]) -> None:
@@ -2471,14 +2488,14 @@ class ExportWindow(ModeBarMixin, BaseWindow):
         if error is not None:
             set_banner(self.ui, "error", error_text(error))
             if isinstance(error, services.FileAccessError) and confirm(
-                self, f"{error}.\nВыбрать другое место для сохранения?", "Не удалось сохранить файл",
+                self, tr_fmt("{error}.\nВыбрать другое место для сохранения?", error=error), "Не удалось сохранить файл",
                 yes="Выбрать", no="Отмена",
             ):
                 self.browse()
                 self.start_export()
             return
         names = ", ".join(Path(p).name for p in written)
-        set_banner(self.ui, "success", f"Файл сохранён: {names}")
+        set_banner(self.ui, "success", tr_fmt("Файл сохранён: {names}", names=names))
 
 
 class GpxExportWindow(ModeBarMixin, BaseWindow):
@@ -2496,7 +2513,7 @@ class GpxExportWindow(ModeBarMixin, BaseWindow):
         set_banner(ui, "success", None)
         set_banner(ui, "error", None)
         ui.lbl_error_hint.hide()
-        routes = RouteRepo.list()
+        routes = RouteRepo.list_brief()
         self._routes = {r["id"]: r for r in routes}
         ui.comboRoute.clear()
         for route in routes:
@@ -2544,11 +2561,14 @@ class GpxExportWindow(ModeBarMixin, BaseWindow):
             return
         path = raw if raw.lower().endswith(".gpx") else raw + ".gpx"
         if Path(path).exists() and not confirm(
-            self, f"Файл «{Path(path).name}» уже существует. Заменить его?", "Файл существует",
+            self, tr_fmt("Файл «{name}» уже существует. Заменить его?", name=Path(path).name), "Файл существует",
             yes="Заменить", no="Отмена",
         ):
             return
-        route = self._routes.get(ui.comboRoute.currentData())
+        route_id = ui.comboRoute.currentData()
+        if route_id not in self._routes:
+            return
+        route = RouteRepo.get(route_id)
         if route is None:
             return
         ui.btn_export.setEnabled(False)
@@ -2563,7 +2583,7 @@ class GpxExportWindow(ModeBarMixin, BaseWindow):
             return
         set_banner(ui, "error", error_text(error))
         if isinstance(error, services.FileAccessError) and confirm(
-            self, f"{error}.\nВыбрать другое место для сохранения?", "Не удалось сохранить файл",
+            self, tr_fmt("{error}.\nВыбрать другое место для сохранения?", error=error), "Не удалось сохранить файл",
             yes="Выбрать", no="Отмена",
         ):
             self.browse()
@@ -2692,6 +2712,15 @@ class UsersWindow(ListWindow):
         setup_table(ui.userTable, sortable=True, stretch=1)
         ui.btn_change_role.clicked.connect(self.change_role)
         ui.btn_block.clicked.connect(self.toggle_block)
+        self._delete_button = QPushButton(tr("Удалить"))
+        self._delete_button.setObjectName("btn_block")
+        self._delete_button.setToolTip(tr("Удаляет учётную запись, если нет связанных маршрутов, туров и отзывов"))
+        self._delete_button.clicked.connect(self.delete_user)
+        _users_row = ui.btn_block.parentWidget().layout()
+        if isinstance(_users_row, QBoxLayout):
+            _users_row.insertWidget(_users_row.indexOf(ui.btn_block) + 1, self._delete_button)
+        else:
+            _users_row.addWidget(self._delete_button)
         ui.btn_change_name.clicked.connect(self.change_name)
         ui.btn_reset_password.clicked.connect(self.reset_password)
         ui.btn_reset_totp.clicked.connect(self.reset_totp)
@@ -2773,6 +2802,17 @@ class UsersWindow(ListWindow):
         self.reload()
 
     @guarded
+    def delete_user(self) -> None:
+        user = self.current_user()
+        if not user:
+            return
+        question = tr("Удалить учётную запись {login} без возможности восстановления?").format(login=user["login"])
+        if not confirm(self, question, "Удаление пользователя"):
+            return
+        services.delete_user(get_session(), user)
+        info(self, "Учётная запись удалена")
+        self.reload()
+
     def toggle_block(self) -> None:
         user = self.current_user()
         if not user:
@@ -2929,7 +2969,7 @@ class AuditWindow(ListWindow):
         path = save_file(self, "Сохранить журнал аудита", "audit_log.csv", "CSV (*.csv)",
                          lambda p: services.export_audit(session, rows, with_extension(p, ".csv")))
         if path:
-            info(self, f"Записей сохранено: {len(rows)}")
+            info(self, tr_fmt("Записей сохранено: {count}", count=len(rows)))
 
 
 class ReportWindow(QMainWindow):
@@ -2989,11 +3029,11 @@ class ReportWindow(QMainWindow):
                 # Для PDF используем reports.py
                 services.generate_full_report(session, report_type, path)
             
-            info(self, f"Отчёт успешно сгенерирован:\n{path}", "Готово")
+            info(self, tr_fmt("Отчёт успешно сгенерирован:\n{path}", path=path), "Готово")
             self.close()
             
         except Exception as e:
-            fail(self, f"Ошибка генерации отчёта:\n{e}", "Ошибка")
+            fail(self, tr_fmt("Ошибка генерации отчёта:\n{error}", error=e), "Ошибка")
         finally:
             self.ui.btn_generate.setEnabled(True)
             self.ui.btn_generate.setText("Сгенерировать")
@@ -3009,7 +3049,7 @@ class SettingsWindow(BaseWindow):
         ui = self.ui
         ui.input_api_key.setEchoMode(QLineEdit.EchoMode.Password)
         ui.input_ttl.setRange(60, 30 * 24 * 3600)
-        ui.input_ttl.setSuffix(" с")
+        ui.input_ttl.setSuffix(tr(" с"))
         ui.input_timeout.setRange(1, 60)
         ui.input_timeout.setSuffix(" с")
         self.retry_input = ui.input_retries
@@ -3032,11 +3072,15 @@ class SettingsWindow(BaseWindow):
         
         # Кнопка бэкапа
         self.backup_button = QPushButton(tr("Создать бэкап"))
-        self.backup_button.clicked.connect(self.create_backup)
+        self.backup_button.clicked.connect(self.open_backup_settings)
+        self.db_button = QPushButton(tr("Подключение к базе данных…"))
+        self.db_button.clicked.connect(self.open_db_connection)
         if hasattr(ui, 'btn_app_stats') and ui.btn_app_stats.parent():
             layout = ui.btn_app_stats.parent().layout()
             if layout:
                 layout.addWidget(self.backup_button)
+                layout.addWidget(self.db_button)
+        self._add_bot_token_block()
         
         bind_shortcut(self, "cache", self.clear_cache)
         self.show_stats()
@@ -3050,155 +3094,51 @@ class SettingsWindow(BaseWindow):
     def open_stats(self) -> None:
         AdminStatsDialog(self).exec()
 
+    def open_backup_settings(self) -> None:
+        from backup_dialog import BackupSettingsDialog
+        BackupSettingsDialog(self).exec()
+
+    def open_db_connection(self) -> None:
+        if DbConnectionDialog(self).exec() == QDialog.DialogCode.Accepted:
+            services.log_settings_change(get_session(), "Подключение к базе данных изменено")
+
+    def _add_bot_token_block(self) -> None:
+        """Поле токена бота: значение хранится зашифрованно (secrets_store), в интерфейсе показывается только хвост."""
+        from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
+
+        block = QVBoxLayout()
+        title = QLabel(tr("Токен бота"))
+        row = QHBoxLayout()
+        self.bot_token_edit = QLineEdit()
+        self.bot_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.bot_token_edit.setPlaceholderText(tr("Вставьте токен; пустое поле и «Сохранить» удаляют токен"))
+        self.bot_token_hint = QLabel()
+        save = QPushButton(tr("Сохранить токен"))
+        save.clicked.connect(self.save_bot_token)
+        row.addWidget(self.bot_token_edit, 1)
+        row.addWidget(save)
+        block.addWidget(title)
+        block.addLayout(row)
+        block.addWidget(self.bot_token_hint)
+        self._refresh_bot_token_hint()
+        host = QWidget()
+        host.setLayout(block)
+        right = self.ui.rightLayout
+        right.insertWidget(max(0, right.count() - 1), host)
+
+    def _refresh_bot_token_hint(self) -> None:
+        hint = secrets_store.secret_hint(secrets_store.BOT_TOKEN)
+        self.bot_token_hint.setText(tr("Сохранён: {hint}").format(hint=hint) if hint
+                                    else tr("Токен не сохранён"))
+
     @guarded
-    def create_backup(self) -> None:
-        """Создать резервную копию базы данных."""
-        backup_dir = Path(os.getenv('LOCALAPPDATA', '')) / 'LegendsParma' / 'backups'
-        backup_dir.mkdir(parents=True, exist_ok=True)
-        
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        backup_file = backup_dir / f'legends_parma_{timestamp}.sql'
-        
-        # Получаем параметры подключения
-        host = os.getenv('LP_DB_HOST', '127.0.0.1')
-        port = os.getenv('LP_DB_PORT', '3306')
-        user = os.getenv('LP_DB_USER', 'root')
-        password = os.getenv('LP_DB_PASSWORD', '')
-        database = os.getenv('LP_DB_NAME', 'legends_parma')
-        
-        # Проверяем наличие mysqldump в PATH
-        mysqldump = shutil.which('mysqldump')
-        
-        if not mysqldump:
-            # ── Расширенный поиск mysqldump ──
-            
-            # 1. Все логические диски + стандартные папки
-            search_roots = []
-            for drive_letter in 'CDEFGHIJKLMNOPQRSTUVWXYZ':
-                drive = f'{drive_letter}:\\'
-                if os.path.isdir(drive):
-                    for sub in [
-                        'Program Files\\MySQL',
-                        'Program Files (x86)\\MySQL',
-                        'Program Files\\MariaDB',
-                        'Program Files (x86)\\MariaDB',
-                        'OSPanel\\modules\\mysql',
-                        'OSPanel\\modules\\mysql-*',
-                        'xampp\\mysql',
-                        'wamp64\\bin\\mysql',
-                        'wamp\\bin\\mysql',
-                        'laragon\\bin\\mysql',
-                    ]:
-                        search_roots.append(drive + sub)
-            
-            # 2. Профиль пользователя
-            user_profile = os.getenv('USERPROFILE', '')
-            if user_profile:
-                search_roots.extend([
-                    user_profile + '\\mysql\\bin',
-                    user_profile + '\\.mysql\\bin',
-                ])
-            
-            # 3. Прямая проверка bin-папок (включая подпапки версий)
-            for root in search_roots:
-                # Поддержка wildcard через glob
-                import glob as _glob
-                for expanded in _glob.glob(root):
-                    if not os.path.isdir(expanded):
-                        continue
-                    # Проверяем саму папку и её подпапки (версии)
-                    dirs_to_check = [expanded]
-                    try:
-                        for entry in os.scandir(expanded):
-                            if entry.is_dir():
-                                dirs_to_check.append(entry.path)
-                    except OSError:
-                        pass
-                    for d in dirs_to_check:
-                        bin_dir = os.path.join(d, 'bin')
-                        if os.path.isdir(bin_dir):
-                            candidate = os.path.join(bin_dir, 'mysqldump.exe')
-                            if os.path.isfile(candidate):
-                                mysqldump = candidate
-                                break
-                    if mysqldump:
-                        break
-                if mysqldump:
-                    break
-            
-            # 4. Рекурсивный поиск (глубина 5 уровней)
-            if not mysqldump:
-                root_dirs = []
-                for drive_letter in 'CDEFGHIJKLMNOPQRSTUVWXYZ':
-                    drive = f'{drive_letter}:\\'
-                    if os.path.isdir(drive):
-                        for sub in ['Program Files', 'Program Files (x86)', 'OSPanel', 'xampp', 'wamp64', 'wamp', 'laragon']:
-                            d = os.path.join(drive, sub)
-                            if os.path.isdir(d):
-                                root_dirs.append(d)
-                
-                for root_dir in root_dirs:
-                    try:
-                        for dirpath, dirnames, filenames in os.walk(root_dir, topdown=True):
-                            depth = dirpath[len(root_dir):].count(os.sep)
-                            if depth > 5:
-                                dirnames.clear()
-                                continue
-                            if 'mysqldump.exe' in filenames:
-                                mysqldump = os.path.join(dirpath, 'mysqldump.exe')
-                                break
-                            dirnames[:] = [d for d in dirnames
-                                           if d not in {'node_modules', '.git', '$RECYCLE.BIN', 'test', 'docs'}]
-                    except OSError:
-                        pass
-                    if mysqldump:
-                        break
-        
-        if not mysqldump:
-            warn(self,
-                 'mysqldump не найден.\n\n'
-                 'Убедитесь, что MySQL/MariaDB установлен:\n'
-                 '• Добавлен в PATH системы, или\n'
-                 '• Установлен в стандартную папку\n'
-                 '  (C:\\Program Files\\MySQL\\..., XAMPP, OpenServer и т.д.)')
-            return
-        
-        
-        # Определяем директорию плагинов (рядом с mysqldump)
-        _bin_dir = os.path.dirname(mysqldump)
-        plugin_dir = os.path.normpath(os.path.join(_bin_dir, '..', 'lib', 'plugin'))
-        
-        # Формируем команду
-        cmd = [
-            mysqldump,
-            f'--host={host}',
-            f'--port={port}',
-            f'--user={user}',
-            f'--password={password}' if password else '--password=',
-            '--single-transaction',
-            '--routines',
-            '--triggers',
-            '--default-character-set=utf8mb4',
-        ]
-        if os.path.isdir(plugin_dir):
-            cmd.append(f'--plugin-dir={plugin_dir}')
-        cmd.append(database)
-        
-        try:
-            with open(backup_file, 'w', encoding='utf-8') as f:
-                result = subprocess.run(cmd, stdout=f, stderr=subprocess.PIPE, timeout=300)
-            
-            if result.returncode == 0:
-                size_mb = backup_file.stat().st_size / (1024 * 1024)
-                services.log_settings_change(get_session(), f"Создан бэкап: {backup_file.name} ({size_mb:.1f} МБ)")
-                info(self, f"Бэкап создан: {backup_file.name}\nРазмер: {size_mb:.1f} МБ")
-            else:
-                error_msg = result.stderr.decode('utf-8', errors='ignore')
-                warn(self, f"Ошибка создания бэкапа: {error_msg}")
-        except subprocess.TimeoutExpired:
-            warn(self, "Превышено время ожидания (5 минут)")
-        except Exception as e:
-            warn(self, f"Ошибка: {e}")
+    def save_bot_token(self) -> None:
+        token = self.bot_token_edit.text().strip()
+        secrets_store.set_secret(secrets_store.BOT_TOKEN, token)
+        self.bot_token_edit.clear()
+        services.log_settings_change(get_session(), "Токен бота: " + ("сохранён" if token else "удалён"))
+        self._refresh_bot_token_hint()
+        info(self, tr("Токен бота сохранён.") if token else tr("Токен бота удалён."))
 
     def show_stats(self) -> None:
         stats = api.cache_stats()
@@ -3279,6 +3219,71 @@ class SettingsWindow(BaseWindow):
 
 
 AUTOSYNC_DELAY_MS = 5000
+CHANGE_SYNC_INTERVAL_MS = 30000
+QUEUED_ROUTE_SAVE_TEXT = (
+    "Нет соединения с MySQL. Маршрут сохранён на этом компьютере и будет отправлен "
+    "на сервер, когда соединение появится."
+)
+QUEUED_ROUTE_DELETE_TEXT = (
+    "Нет соединения с MySQL. Удаление сохранено на этом компьютере и будет отправлено "
+    "на сервер, когда соединение появится."
+)
+QUEUED_REVIEW_TEXT = (
+    "Нет соединения с MySQL. Отзыв сохранён на этом компьютере и будет отправлен "
+    "на сервер, когда соединение появится."
+)
+QUEUED_TOUR_TEXT = (
+    "Нет соединения с MySQL. Тур сохранён на этом компьютере и будет отправлен "
+    "на сервер, когда соединение появится."
+)
+
+
+class ChangeSync(QObject):
+    """Периодически отправляет офлайн-очередь изменений маршрутов, когда MySQL доступен."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._busy = False
+        self._timer = QTimer(self)
+        self._timer.setInterval(CHANGE_SYNC_INTERVAL_MS)
+        self._timer.timeout.connect(self.run)
+        self._timer.start()
+        QTimer.singleShot(AUTOSYNC_DELAY_MS, self.run)
+
+    def run(self) -> None:
+        if self._busy:
+            return
+        try:
+            if ChangeQueueRepo.pending_count() == 0:
+                return
+        except Exception:
+            log.warning("Не удалось прочитать офлайн-очередь", exc_info=True)
+            return
+        self._busy = True
+        run_async(services.flush_change_queue, self.done)
+
+    def done(self, result: Optional[dict], error: Optional[Exception]) -> None:
+        self._busy = False
+        if error is not None:
+            log.warning("Синхронизация очереди изменений не выполнена", exc_info=error)
+            return
+        if not result or not (result["applied"] or result["conflicts"] or result["failed"]):
+            return  # сервер всё ещё недоступен или очередь пуста: молча ждём
+        parts = []
+        if result["applied"]:
+            parts.append(f"отправлено: {result['applied']}")
+        if result["conflicts"]:
+            parts.append(f"отклонено (на сервере более новая версия): {result['conflicts']}")
+        if result["failed"]:
+            parts.append(f"ошибок: {result['failed']}")
+        text = "Синхронизация изменений: " + "; ".join(parts)
+        has_problems = bool(result["conflicts"] or result["failed"])
+        parent = QApplication.activeWindow()
+        if parent is None:
+            # Нет активного окна: не открываем модальное окно поверх работы, пишем только в журнал.
+            NotificationRepo.add("Предупреждение" if has_problems else "Успех", "Синхронизация", text)
+            return
+        (warn if has_problems else info)(parent, text, "Синхронизация")
 
 
 class AutoSync(QObject):
@@ -3315,7 +3320,7 @@ class AutoSync(QObject):
         ]
         info(
             None,
-            f"Выполнено {completed} из {len(results)} запросов.\n\n" + "\n".join(details),
+            tr_fmt("Выполнено {done} из {total} запросов.\n\n", done=completed, total=len(results)) + "\n".join(details),
             "Результат автоматической синхронизации",
         )
 
@@ -3357,11 +3362,22 @@ def logout() -> None:
 BaseWindow.logout_handler = logout
 
 
+LOG_LEVEL_ENV = "LP_LOG_LEVEL"
+ALLOWED_LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+
+
+def resolve_log_level(value: Optional[str]) -> int:
+    """Уровень из LP_LOG_LEVEL; неизвестное значение даёт INFO."""
+    name = (value or "").strip().upper()
+    return getattr(logging, name) if name in ALLOWED_LOG_LEVELS else logging.INFO
+
+
 def setup_logging() -> None:
-    log_path = BASE_DIR / "data" / "app.log"
+    log_path = DATA_DIR / "app.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     root_logger = logging.getLogger()
-    root_logger.setLevel(logging.INFO)
+    level = resolve_log_level(os.getenv(LOG_LEVEL_ENV))
+    root_logger.setLevel(level)
     if not any(
         getattr(handler, "baseFilename", None) == str(log_path.resolve())
         for handler in root_logger.handlers
@@ -3369,6 +3385,7 @@ def setup_logging() -> None:
         handler = RotatingFileHandler(
             log_path, maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8"
         )
+        handler.setLevel(level)
         handler.addFilter(SensitiveDataFilter())
         handler.setFormatter(JsonLogFormatter())
         root_logger.addHandler(handler)
@@ -3505,10 +3522,17 @@ class LogViewerDialog(QDialog):
         self.refresh_button.clicked.connect(self.load_log)
         self.export_button.clicked.connect(self.export_log)
         self.ui.btn_close.clicked.connect(self.accept)
+        self.journal_button = QPushButton(tr("Журнал уведомлений"))
+        self.journal_button.clicked.connect(lambda: NotificationJournalDialog(self).exec())
+        _row = self.export_button.parentWidget().layout()
+        if isinstance(_row, QBoxLayout):
+            _row.insertWidget(_row.indexOf(self.export_button), self.journal_button)
+        else:
+            _row.addWidget(self.journal_button)
         self.load_log()
 
     def load_log(self) -> None:
-        path = BASE_DIR / "data" / "app.log"
+        path = DATA_DIR / "app.log"
         try:
             if not path.exists():
                 self._lines = []
@@ -3522,7 +3546,7 @@ class LogViewerDialog(QDialog):
                 if size > self.MAX_READ_BYTES and self._lines:
                     self._lines = self._lines[1:]
         except OSError as exc:
-            fail(self, f"Не удалось прочитать журнал приложения: {exc}")
+            fail(self, tr_fmt("Не удалось прочитать журнал приложения: {error}", error=exc))
             return
         self.apply_filter()
 
@@ -3541,11 +3565,43 @@ class LogViewerDialog(QDialog):
             try:
                 Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
             except OSError as exc:
-                raise services.FileAccessError(f"Не удалось сохранить журнал: {exc}") from exc
+                raise services.FileAccessError(tr_fmt("Не удалось сохранить журнал: {error}", error=exc)) from exc
 
         path = save_file(self, "Сохранить журнал приложения", "app.log", "Журнал (*.log);;Текст (*.txt)", writer)
         if path:
-            info(self, f"Строк сохранено: {len(lines)}")
+            info(self, tr_fmt("Строк сохранено: {count}", count=len(lines)))
+
+
+class NotificationJournalDialog(QDialog):
+    """Последние уведомления, показанные пользователю (успех, предупреждение, ошибка)."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tr("Журнал уведомлений"))
+        self.resize(720, 480)
+        layout = QVBoxLayout(self)
+        self.view = QPlainTextEdit(self)
+        self.view.setReadOnly(True)
+        layout.addWidget(self.view)
+        buttons = QHBoxLayout()
+        refresh = QPushButton(tr("Обновить"))
+        refresh.clicked.connect(self.reload)
+        close = QPushButton(tr("Закрыть"))
+        close.clicked.connect(self.accept)
+        buttons.addStretch(1)
+        buttons.addWidget(refresh)
+        buttons.addWidget(close)
+        layout.addLayout(buttons)
+        self.reload()
+
+    def reload(self) -> None:
+        try:
+            rows = NotificationRepo.recent(200)
+        except Exception as exc:  # показываем причину, а не падаем
+            self.view.setPlainText(tr("Не удалось прочитать журнал уведомлений: {error}").format(error=exc))
+            return
+        lines = [f"{row['created_at']}  [{row['kind']}]  {row['title']}: {row['body']}" for row in rows]
+        self.view.setPlainText("\n".join(lines) if lines else tr("Уведомлений пока нет"))
 
 
 class AdminStatsDialog(QDialog):
@@ -3746,7 +3802,91 @@ def excepthook(exc_type, exc, tb) -> None:
         )
 
 
+def run_backup_cli(argv: list[str]) -> int:
+    """Бэкап без окна (для системного расписания): --backup daily|weekly|monthly [--force]."""
+    import backups
+    kind = argv[0] if argv else ""
+    if kind not in backups.KINDS:
+        print("Использование: --backup daily|weekly|monthly [--force]", file=sys.stderr)
+        return 2
+    init_sqlite()
+    s = backups.load_settings()
+    if "--force" not in argv and not backups.is_due(kind, s):
+        return 0
+    try:
+        result = backups.make_backup(kind, s, backups.encryption_password())
+    except backups.BackupError as exc:
+        print(f"Бэкап не создан: {exc}", file=sys.stderr)
+        return 1
+    print(f"Бэкап создан: {result.path}")
+    for warning in result.warnings:
+        print(f"  ! {warning}")
+    return 0 if result.verify_ok is not False else 1
+
+
+def run_restore_cli(argv: list[str]) -> int:
+    """Восстановление: --restore <архив> [--yes]. Без --yes только показывает план."""
+    import backups
+    if not argv:
+        print("Использование: --restore <архив> [--yes]", file=sys.stderr)
+        return 2
+    init_sqlite()
+    password = backups.encryption_password() if argv[0].endswith(".enc") else ""
+    try:
+        print(backups.restore_archive(Path(argv[0]), password, yes="--yes" in argv))
+    except backups.BackupError as exc:
+        print(f"Восстановление не выполнено: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def run_scheduler_cli() -> int:
+    init_sqlite()
+    try:
+        ok, message = check_mysql_connection()
+    except Exception as exc:
+        ok, message = False, str(exc)
+    if not ok:
+        print(f"Нет соединения с базой данных: {message}", file=sys.stderr)
+        return 1
+    print("Расписание бэкапов запущено. Остановка: Ctrl+C.")
+    try:
+        backup_scheduler.run_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+def run_check_db_cli() -> int:
+    from dbsetup import check_connection
+    db = config.DB_CONFIG
+    result = check_connection(db["host"], int(db["port"]), db["user"], db["password"], db["database"])
+    print(result.message)
+    for line in result.lines:
+        print(line)
+    return 0 if result.ok else 1
+
+
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "--verify-backup":
+        # Режим для расписания: проверка восстановления без окна. Код выхода 0 — копия верна.
+        setup_logging()
+        import backup_verify
+        return backup_verify.run_cli(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "--backup":
+        setup_logging()
+        return run_backup_cli(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "--restore":
+        setup_logging()
+        return run_restore_cli(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "--scheduler":
+        # Расписание бэкапов без окна: работает до остановки процесса (Ctrl+C).
+        setup_logging()
+        return run_scheduler_cli()
+    if len(sys.argv) > 1 and sys.argv[1] == "--check-db":
+        # Проверка подключения к базе из .env без окна. Код выхода 0 — подключение работает.
+        setup_logging()
+        return run_check_db_cli()
     setup_logging()
     qInstallMessageHandler(qt_message_handler)
     app = QApplication(sys.argv)
@@ -3769,12 +3909,13 @@ def main() -> int:
         ok, message = check_mysql_connection()
         if ok:
             break
-        if not confirm(
-            None, f"Не удалось подключиться к базе данных MySQL.\n\n{message}",
-            "Нет соединения с базой данных", yes="Повторить", no="Выйти",
-        ):
+        choice = ask_after_connection_error(message)
+        if choice == SETTINGS:
+            DbConnectionDialog(None).exec()
+        elif choice != RETRY:
             return 1
     start_background_pool()
+    backup_scheduler.start_background()
     try:
         services.purge_trash()
     except DatabaseError:
@@ -3782,10 +3923,12 @@ def main() -> int:
 
     network()
     auto_sync = AutoSync()
+    change_sync = ChangeSync()
     run_async(api.probe_online, lambda _result, _error: None)
     show_login()
     code = app.exec()
     del auto_sync
+    del change_sync
     return code
 
 
