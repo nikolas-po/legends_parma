@@ -41,9 +41,13 @@ def get_applied_migrations(conn):
         with conn.cursor(dictionary=True) as cur:
             cur.execute("SELECT version FROM _migrations ORDER BY version")
             return {row['version'] for row in cur.fetchall()}
-    except mysql.connector.Error:
-        # Таблица ещё не создана — ни одна миграция не применена
-        return set()
+    except mysql.connector.Error as e:
+        if getattr(e, 'errno', None) == 1146:  # ER_NO_SUCH_TABLE: таблица ещё не создана
+            return set()
+        # Нет права SELECT на _migrations (например, у учётной записи приложения): состояние неизвестно
+        raise RuntimeError(
+            'Не удалось прочитать таблицу _migrations (нужна учётная запись с правом SELECT): ' + str(e)
+        ) from e
 
 
 def get_migration_files():
@@ -56,6 +60,9 @@ def get_migration_files():
     migrations = []
     for f in files:
         name = Path(f).stem
+        if name.endswith('_rollback'):
+            # Файлы отката не являются прямыми миграциями; применяются только командой rollback.
+            continue
         match = re.match(r'(\d{4})_(\d{2})_(\d{2})__(.+)', name)
         if match:
             version = f"{match.group(1)}{match.group(2)}{match.group(3)}"
@@ -68,78 +75,16 @@ def get_migration_files():
     return migrations
 
 
-def split_sql_statements(sql: str) -> list[str]:
-    """
-    Разделить SQL-текст на отдельные statements.
+# Разбор SQL вынесен в sqlsplit.py (общий для миграций и восстановления дампов).
+from sqlsplit import split_sql_statements  # noqa: E402
 
-    Поддерживает:
-    - директиву DELIMITER (например, DELIMITER // ... // для триггеров и процедур);
-    - строки в кавычках ('...', "...", `...`) с экранированием;
-    - комментарии -- и /* */.
-    Разделитель внутри строк и комментариев не считается концом statement.
-    """
-    statements: list[str] = []
-    buf: list[str] = []
-    delimiter = ";"
-    i, n = 0, len(sql)
 
-    while i < n:
-        # Директива DELIMITER: только в начале строки и вне незавершённого statement.
-        if (not "".join(buf).strip()) and re.match(r"DELIMITER\s", sql[i:i + 10], re.IGNORECASE):
-            m = re.match(r"DELIMITER[ \t]+(\S+)[ \t]*(?:\r?\n|$)", sql[i:], re.IGNORECASE)
-            if m:
-                delimiter = m.group(1)
-                buf = []
-                i += m.end()
-                continue
-
-        ch = sql[i]
-
-        # Строка в кавычках
-        if ch in ("'", '"', "`"):
-            j = i + 1
-            while j < n:
-                if sql[j] == "\\" and ch != "`":
-                    j += 2
-                    continue
-                if sql[j] == ch:
-                    if j + 1 < n and sql[j + 1] == ch:  # удвоенная кавычка
-                        j += 2
-                        continue
-                    break
-                j += 1
-            buf.append(sql[i:j + 1])
-            i = j + 1
-            continue
-
-        # Однострочный комментарий: "-- " или "--" в конце строки
-        if sql.startswith("--", i) and (i + 2 >= n or sql[i + 2] in " \t\r\n"):
-            j = sql.find("\n", i)
-            i = n if j < 0 else j  # перевод строки обработается дальше
-            continue
-
-        # Многострочный комментарий
-        if sql.startswith("/*", i):
-            j = sql.find("*/", i + 2)
-            i = n if j < 0 else j + 2
-            continue
-
-        # Разделитель statement
-        if sql.startswith(delimiter, i):
-            stmt = "".join(buf).strip()
-            if stmt:
-                statements.append(stmt)
-            buf = []
-            i += len(delimiter)
-            continue
-
-        buf.append(ch)
-        i += 1
-
-    tail = "".join(buf).strip()
-    if tail:
-        statements.append(tail)
-    return statements
+def run_statement(cur, stmt):
+    """Выполнить один statement и вычитать его результат: драйвер не разрешает следующий запрос,
+    пока результат предыдущего (например, SELECT внутри миграции) не прочитан."""
+    cur.execute(stmt)
+    if cur.with_rows:
+        cur.fetchall()
 
 
 def apply_migration(conn, migration):
@@ -158,7 +103,7 @@ def apply_migration(conn, migration):
     with conn.cursor() as cur:
         for idx, stmt in enumerate(statements):
             try:
-                cur.execute(stmt)
+                run_statement(cur, stmt)
             except mysql.connector.Error as e:
                 print(f"  ❌ Ошибка в statement #{idx + 1}: {e}")
                 print(f"  SQL: {stmt[:200]}...")
@@ -182,9 +127,12 @@ def apply_migration(conn, migration):
 
 
 def rollback_migration(conn, version):
-    """Откатить миграцию."""
-    # Найти файл отката
-    rollback_file = PROJECT_ROOT / 'database' / 'migrations' / f'{version}_rollback.sql'
+    """Откатить миграцию по её версии. Файл отката: <имя миграции>_rollback.sql рядом с ней."""
+    match = next((m for m in get_migration_files() if m['version'] == version), None)
+    if match is None:
+        print(f"  ❌ Файл миграции {version} не найден")
+        return False
+    rollback_file = Path(match['file']).with_name(Path(match['file']).stem + '_rollback.sql')
 
     if not rollback_file.exists():
         print(f"  ❌ Файл отката не найден: {rollback_file}")
@@ -199,7 +147,7 @@ def rollback_migration(conn, version):
 
     with conn.cursor() as cur:
         for stmt in statements:
-            cur.execute(stmt)
+            run_statement(cur, stmt)
         cur.execute("DELETE FROM _migrations WHERE version = %s", (version,))
     conn.commit()
     print(f"  ✅ {version} откатена")
@@ -274,15 +222,14 @@ def main():
                 applied = get_applied_migrations(conn)
                 if not applied:
                     print("Нет применённых миграций для отката")
-                else:
-                    last_version = max(applied)
-                    rollback_migration(conn, last_version)
+                elif not rollback_migration(conn, max(applied)):
+                    conn.close()
+                    sys.exit(1)
             else:
                 print(f"Неизвестная команда: {action}")
                 print("Использование: python migrate.py [apply|status|rollback]")
                 conn.close()
                 sys.exit(1)
-            sys.exit(1)
 
         conn.close()
     except mysql.connector.Error as e:

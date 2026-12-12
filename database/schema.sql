@@ -40,11 +40,16 @@ CREATE TABLE IF NOT EXISTS route (
     region VARCHAR(100) NOT NULL,
     is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
     deleted_at DATETIME NULL,
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
     user_account_id BIGINT NOT NULL,
+    rating_avg DECIMAL(5, 4) NULL,
+    rating_count INT UNSIGNED NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
     KEY idx_route_name (name),
     KEY idx_route_deleted (is_deleted),
     KEY idx_route_filters (is_deleted, route_type, region, name),
+    KEY idx_route_deleted_region (is_deleted, region),
+    KEY idx_route_list_cov (is_deleted, name, id, route_type, region, distance_km, duration_h, user_account_id, deleted_at, rating_avg, rating_count),
     KEY idx_route_author (user_account_id),
     CONSTRAINT chk_route_type CHECK (route_type IN ('Пеший', 'Водный', 'Горный')),
     CONSTRAINT chk_route_distance CHECK (distance_km > 0),
@@ -104,6 +109,7 @@ CREATE TABLE IF NOT EXISTS tour (
     end_date DATE NOT NULL,
     tour_status_id BIGINT NOT NULL,
     user_account_id BIGINT NOT NULL,
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
     PRIMARY KEY (id),
     KEY idx_tour_start_date (start_date),
     KEY idx_tour_status (tour_status_id),
@@ -133,6 +139,7 @@ CREATE TABLE IF NOT EXISTS review (
     review_date DATE NOT NULL,
     route_id BIGINT NOT NULL,
     user_account_id BIGINT NOT NULL,
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
     PRIMARY KEY (id),
     UNIQUE KEY uq_review_route_user (route_id, user_account_id),
     KEY idx_review_user (user_account_id),
@@ -199,3 +206,52 @@ BEGIN
     END IF;
 END//
 DELIMITER ;
+
+-- Сводка отзывов маршрута (миграция 2026_12_14): триггеры пересчитывают rating_avg и rating_count.
+DELIMITER //
+CREATE TRIGGER trg_review_rating_ai
+AFTER INSERT ON review
+FOR EACH ROW
+BEGIN
+    UPDATE route r
+    SET r.rating_avg = (SELECT AVG(rv.rating) FROM review rv WHERE rv.route_id = NEW.route_id),
+        r.rating_count = (SELECT COUNT(*) FROM review rv WHERE rv.route_id = NEW.route_id),
+        r.updated_at = r.updated_at
+    WHERE r.id = NEW.route_id;
+END//
+
+CREATE TRIGGER trg_review_rating_au
+AFTER UPDATE ON review
+FOR EACH ROW
+BEGIN
+    UPDATE route r
+    SET r.rating_avg = (SELECT AVG(rv.rating) FROM review rv WHERE rv.route_id = OLD.route_id),
+        r.rating_count = (SELECT COUNT(*) FROM review rv WHERE rv.route_id = OLD.route_id),
+        r.updated_at = r.updated_at
+    WHERE r.id = OLD.route_id;
+    IF NEW.route_id <> OLD.route_id THEN
+        UPDATE route r
+        SET r.rating_avg = (SELECT AVG(rv.rating) FROM review rv WHERE rv.route_id = NEW.route_id),
+            r.rating_count = (SELECT COUNT(*) FROM review rv WHERE rv.route_id = NEW.route_id),
+            r.updated_at = r.updated_at
+        WHERE r.id = NEW.route_id;
+    END IF;
+END//
+
+CREATE TRIGGER trg_review_rating_ad
+AFTER DELETE ON review
+FOR EACH ROW
+BEGIN
+    UPDATE route r
+    SET r.rating_avg = (SELECT AVG(rv.rating) FROM review rv WHERE rv.route_id = OLD.route_id),
+        r.rating_count = (SELECT COUNT(*) FROM review rv WHERE rv.route_id = OLD.route_id),
+        r.updated_at = r.updated_at
+    WHERE r.id = OLD.route_id;
+END//
+DELIMITER ;
+
+CREATE OR REPLACE VIEW v_route_catalog AS
+SELECT r.id, r.name, r.description, r.route_type, r.distance_km, r.duration_h, r.region,
+       r.is_deleted, r.deleted_at, r.user_account_id, r.updated_at,
+       COALESCE(r.rating_avg, 0) AS avg_rating, r.rating_count
+FROM route r;
