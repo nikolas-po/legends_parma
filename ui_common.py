@@ -4,10 +4,14 @@ from __future__ import annotations
 import functools
 import inspect
 import logging
-import sys
 import threading
 from datetime import date, datetime
 from typing import Any, Callable, Optional
+
+from ui.styles import (
+    INVALID_FIELD_STYLE, LANGUAGE_SWITCH_FRAME_STYLE, VALID_FIELD_STYLE,
+    language_button_base_style, language_button_style, language_indicator_style,
+)
 
 from PySide6.QtCore import QEvent, QObject, QRect, Qt, QSettings, QTimer, Signal, QPropertyAnimation
 from PySide6.QtGui import QGuiApplication
@@ -35,8 +39,8 @@ from PySide6.QtWidgets import (
 
 import api
 from config import REFRESH_INTERVAL_MS
-from connection import DatabaseError, tables_fingerprint
-from localization import current_language, set_language, tr
+from connection import DatabaseError, NotificationRepo, tables_fingerprint
+from localization import current_language, set_language, tr, tr_fmt
 from services import (
     ROLE_GUEST,
     FileAccessError,
@@ -126,8 +130,16 @@ def error_text(error: Exception) -> str:
     return tr("Непредвиденная ошибка. Подробности записаны в журнал приложения")
 
 
+def _journal(kind: str, title: str, text: str) -> None:
+    try:
+        NotificationRepo.add(kind, title, text)
+    except Exception:  # журнал уведомлений не должен мешать самому уведомлению
+        log.warning("Не удалось записать уведомление в журнал", exc_info=True)
+
+
 def info(parent: Optional[QWidget], text: str, title: str = "Готово") -> None:
     text, title = tr(text), tr(title)
+    _journal("Успех", title, text)
     if parent is None:
         QMessageBox.information(parent, title, text)
         return
@@ -164,10 +176,12 @@ def _show_desktop_notification(title: str, text: str) -> None:
 
 
 def warn(parent: Optional[QWidget], text: str, title: str = "Проверьте данные") -> None:
+    _journal("Предупреждение", tr(title), tr(text))
     QMessageBox.warning(parent, tr(title), tr(text))
 
 
 def fail(parent: Optional[QWidget], text: str, title: str = "Ошибка") -> None:
+    _journal("Ошибка", tr(title), tr(text))
     QMessageBox.critical(parent, tr(title), tr(text))
 
 
@@ -307,31 +321,11 @@ def setup_multi_sort(table: QTableWidget, sort_columns: Optional[list[int]] = No
 THEME_POLL_MS = 2000
 
 
-def _windows_apps_use_dark() -> Optional[bool]:
-    """Режим приложений из настроек Windows (реестр); None, если определить нельзя."""
-    if sys.platform != "win32":
-        return None
-    try:
-        import winreg
-
-        path = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
-            value, _kind = winreg.QueryValueEx(key, "AppsUseLightTheme")
-        return value == 0
-    except OSError:
-        return None
-
-
 def current_theme() -> str:
-    """Тема оформления по настройкам Windows: Qt сообщает схему, иначе читается реестр."""
+    """Тема оформления по настройкам системы: Qt сообщает схему цветов (Windows, Linux, macOS)."""
     hints = QGuiApplication.styleHints()
-    if hasattr(hints, "colorScheme"):
-        scheme = hints.colorScheme()
-        if scheme == Qt.ColorScheme.Dark:
-            return "dark"
-        if scheme == Qt.ColorScheme.Light:
-            return "light"
-    return "dark" if _windows_apps_use_dark() else "light"
+    scheme = hints.colorScheme()
+    return "dark" if scheme == Qt.ColorScheme.Dark else "light"
 
 
 class ThemeWatcher(QObject):
@@ -401,7 +395,7 @@ def save_file(parent: QWidget, title: str, default_name: str, file_filter: str,
             writer(path)
             return path
         except FileAccessError as exc:
-            if not confirm(parent, f"{exc}.\nВыбрать другое место для сохранения?",
+            if not confirm(parent, tr_fmt("{error}.\nВыбрать другое место для сохранения?", error=exc),
                            "Не удалось сохранить файл", yes="Выбрать", no="Отмена"):
                 return None
 
@@ -413,8 +407,6 @@ def set_flag(widget: QWidget, name: str, value: bool) -> None:
     widget.style().polish(widget)
 
 
-_ERROR_BORDER = "border: 2px solid #e74c3c;"
-_NORMAL_BORDER = ""
 
 
 def mark_invalid(widget: QWidget, invalid: bool, message: str = "") -> None:
@@ -422,7 +414,7 @@ def mark_invalid(widget: QWidget, invalid: bool, message: str = "") -> None:
     widget.setToolTip(tr(message) if invalid else "")
     # Мгновенная визуальная подсветка поля
     if isinstance(widget, (QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox)):
-        widget.setStyleSheet(_ERROR_BORDER if invalid else _NORMAL_BORDER)
+        widget.setStyleSheet(INVALID_FIELD_STYLE if invalid else VALID_FIELD_STYLE)
 
 
 def show_validation(parent: QWidget, errors: dict[str, str], fields: dict[str, QWidget]) -> None:
@@ -580,19 +572,14 @@ class LanguageSegment:
             frame.setLayout(QHBoxLayout())
         frame.setObjectName("languageSwitch")
         frame.setFixedSize(88, 28)
-        frame.setStyleSheet(
-            "QFrame#languageSwitch { background: #EDE6D9; border: 1px solid #D4CBBE; border-radius: 14px; } "
-            "QMainWindow[theme=\"dark\"] QFrame#languageSwitch { background: #34312C; border: 1px solid #4A453E; }"
-        )
+        frame.setStyleSheet(LANGUAGE_SWITCH_FRAME_STYLE)
         layout = frame.layout()
         layout.setContentsMargins(2, 2, 2, 2)
         layout.setSpacing(0)
         self.indicator = QFrame(frame)
         self.indicator.setFixedSize(42, 22)
         self.indicator.move(2, 2)
-        self.indicator.setStyleSheet(
-            "QFrame { background: #4A6741; border-radius: 11px; }"
-        )
+        self.indicator.setStyleSheet(language_indicator_style("#4A6741"))
         self.ru = QPushButton("RU", frame)
         self.en = QPushButton("EN", frame)
         for button in (self.ru, self.en):
@@ -600,13 +587,7 @@ class LanguageSegment:
             button.setFixedSize(42, 22)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setText("RU" if button is self.ru else "EN")
-            button.setStyleSheet(
-                "QPushButton { border: none; background: transparent; color: #6B6560; "
-                "font-size: 9pt; font-weight: 600; border-radius: 11px; } "
-                "QPushButton:hover { color: #2C2A26; } "
-                "QMainWindow[theme=\"dark\"] QPushButton { color: #A8A096; } "
-                "QMainWindow[theme=\"dark\"] QPushButton:hover { color: #ECE7DE; }"
-            )
+            button.setStyleSheet(language_button_base_style())
         layout.addWidget(self.ru)
         layout.addWidget(self.en)
         self.ru.raise_()
@@ -622,16 +603,11 @@ class LanguageSegment:
         self.en.setChecked(not ru_selected)
         dark = current_theme() == "dark"
         selected_color = "#55794A" if dark else "#4A6741"
-        self.indicator.setStyleSheet(
-            f"QFrame {{ background: {selected_color}; border-radius: 11px; }}"
-        )
+        self.indicator.setStyleSheet(language_indicator_style(selected_color))
         for button, selected in ((self.ru, ru_selected), (self.en, not ru_selected)):
             button.setText("RU" if button is self.ru else "EN")
             text_color = "#FFFFFF" if selected else ("#A8A096" if dark else "#6B6560")
-            button.setStyleSheet(
-                "QPushButton { border: none; background: transparent; "
-                f"color: {text_color}; font-size: 9pt; font-weight: 600; border-radius: 11px; }}"
-            )
+            button.setStyleSheet(language_button_style(text_color))
         target = QRect(2, 2, 42, 22) if ru_selected else QRect(44, 2, 42, 22)
         self.animation.stop()
         self.animation.setStartValue(self.indicator.geometry())

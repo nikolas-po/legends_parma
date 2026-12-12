@@ -37,7 +37,7 @@ from config import (
     WIKIMEDIA_COMMONS_URL,
 )
 from connection import CacheRepo, QueueRepo, delete_setting, get_setting, set_setting
-from security import SECRET_PREFIX as _ENCRYPTED_SECRET_PREFIX
+from security import LOCAL_SECRET_PREFIX as _LOCAL_SECRET_PREFIX
 from security import protect_secret as _protect_secret, unprotect_secret as _unprotect_secret
 
 log = logging.getLogger("legends_parma")
@@ -137,7 +137,7 @@ def _decrypt_api_key(value: str) -> str:
 
 def get_openweather_key() -> str:
     value = get_setting("openweather_key", "")
-    if value.startswith(_ENCRYPTED_SECRET_PREFIX):
+    if value.startswith((_LOCAL_SECRET_PREFIX, "dpapi:")):   # "dpapi:" — записи старого формата, их сбрасываем
         try:
             return _decrypt_api_key(value)
         except (OSError, RuntimeError, ValueError, binascii.Error):
@@ -202,6 +202,10 @@ def set_retry_count(count: int) -> None:
     set_setting("api_retry_count", str(count))
 
 
+CACHE_STATUS_FRESH = "актуален"
+CACHE_STATUS_STALE = "устарел"
+
+
 def cache_get(key: str, allow_expired: bool = False) -> Optional[dict]:
     row = CacheRepo.get(key)
     if row is None:
@@ -215,6 +219,7 @@ def cache_get(key: str, allow_expired: bool = False) -> Optional[dict]:
         return None
     data["_cached"] = True
     data["_stale"] = expired
+    data["_status"] = CACHE_STATUS_STALE if expired else CACHE_STATUS_FRESH
     data["_cached_at"] = _display_time(row["created_at"])
     return data
 

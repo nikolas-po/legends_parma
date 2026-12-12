@@ -38,16 +38,11 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
+from connection import ReportRepo
+
 # ─── Подключение к БД ───
 PROJECT_ROOT = Path(__file__).parent
 sys.path.insert(0, str(PROJECT_ROOT))
-
-import mysql.connector
-
-# Настройки подключения — те же, что у основного приложения (config.py):
-# в собранном EXE .env лежит в %LOCALAPPDATA%\LegendsParma, а не рядом с модулем.
-from config import DB_CONFIG
-
 
 # ─── Цвета: акцент приложения + читаемые текстовые цвета ───
 ACCENT     = HexColor('#2ecc71')
@@ -150,15 +145,12 @@ class PDFReporter:
             alignment=1,
         )
 
-    def make_table_style(self, rows_count):
-        """Базовый стиль таблицы."""
+    def make_table_style(self, rows_count, first_index=0, with_header=True, center_cols=(), body_font=False):
+        """Стиль таблицы. Для куска без шапки first_index — глобальный номер его первой строки
+        (чередование фона сохраняется между кусками)."""
         cmds = [
-            ('FONTNAME', (0, 0), (-1, 0), f'{self.cyrillic_font}-Bold'),
             ('FONTSIZE', (0, 0), (-1, -1), 8),
-            ('TEXTCOLOR', (0, 0), (-1, 0), TABLE_HEAD_TEXT),
-            ('BACKGROUND', (0, 0), (-1, 0), TABLE_HEAD),
-            ('TEXTCOLOR', (0, 1), (-1, -1), TEXT_DARK),
-            ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
+            ('TEXTCOLOR', (0, 0), (-1, -1), TEXT_DARK),
             ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
             ('BOX', (0, 0), (-1, -1), 0.5, BORDER_CLR),
             ('INNERGRID', (0, 0), (-1, -1), 0.3, BORDER_CLR),
@@ -167,10 +159,39 @@ class PDFReporter:
             ('LEFTPADDING', (0, 0), (-1, -1), 4),
             ('RIGHTPADDING', (0, 0), (-1, -1), 4),
         ]
-        for i in range(1, rows_count):
-            bg = TABLE_ROW1 if i % 2 == 1 else TABLE_ROW2
+        if body_font:
+            cmds.append(('FONTNAME', (0, 1 if with_header else 0), (-1, -1), self.cyrillic_font))
+        for col in center_cols:
+            cmds.append(('ALIGN', (col, 1 if with_header else 0), (col, -1), 'CENTER'))
+        if with_header:
+            cmds += [
+                ('FONTNAME', (0, 0), (-1, 0), f'{self.cyrillic_font}-Bold'),
+                ('TEXTCOLOR', (0, 0), (-1, 0), TABLE_HEAD_TEXT),
+                ('BACKGROUND', (0, 0), (-1, 0), TABLE_HEAD),
+                ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
+            ]
+        first_data = 1 if with_header else 0
+        for i in range(first_data, rows_count):
+            bg = TABLE_ROW1 if (first_index + i) % 2 == 1 else TABLE_ROW2
             cmds.append(('BACKGROUND', (0, i), (-1, i), bg))
         return TableStyle(cmds)
+
+    def build_long_table(self, header_row, data_rows, col_w, chunk_size=2000, center_cols=()):
+        """Таблица из многих строк. data_rows — простые строки (не Paragraph: на 100 000 строк
+        Paragraph на каждую ячейку съедает несколько сотен МБ и приводит к OOM). Строится кусками:
+        reportlab на одной таблице из ~100 000 строк работает квадратично по времени и памяти.
+        Шапка — только в первом куске."""
+        flowables = []
+        total = len(data_rows)
+        for start in range(0, max(total, 1), chunk_size):
+            part = data_rows[start:start + chunk_size]
+            first = start == 0
+            rows = ([[Paragraph(h, self.table_header_style) for h in header_row]] if first else []) + part
+            t = Table(rows, colWidths=col_w, repeatRows=1 if first else 0)
+            t.setStyle(self.make_table_style(len(rows), first_index=start, with_header=first,
+                                             center_cols=center_cols, body_font=True))
+            flowables.append(t)
+        return flowables
 
 
 # ═══════════════════════════════════════════════════════════
@@ -243,58 +264,14 @@ class StatisticalReport(PDFReporter):
         super().__init__()
         self.metrics = {}
 
-    def _connect(self):
-        return mysql.connector.connect(**DB_CONFIG)
-
-    def _count(self, cur, sql):
-        cur.execute(sql)
-        return cur.fetchone()[0]
-
-    def _fetch(self, cur, sql):
-        cur.execute(sql)
-        return cur.fetchall()
-
     def collect_data(self):
-        conn = self._connect()
-        cur = conn.cursor()
-
-        # Основные метрики
-        self.metrics['routes'] = self._count(cur, "SELECT COUNT(*) FROM route WHERE is_deleted = 0")
-        self.metrics['tours'] = self._count(cur, "SELECT COUNT(*) FROM tour")
-        self.metrics['users'] = self._count(cur, "SELECT COUNT(*) FROM user_account")
-        self.metrics['reviews'] = self._count(cur, "SELECT COUNT(*) FROM review")
-        self.metrics['imports'] = self._count(cur, "SELECT COUNT(*) FROM audit_log WHERE action = 'Импорт данных'")
-        self.metrics['errors'] = self._count(cur, "SELECT COUNT(*) FROM audit_log WHERE result = 'Ошибка'")
-
-        # Распределение маршрутов по типам
-        self.metrics['routes_by_type'] = self._fetch(cur,
-            "SELECT route_type, COUNT(*) AS cnt FROM route WHERE is_deleted = 0 GROUP BY route_type ORDER BY cnt DESC")
-
-        # Распределение туров по статусам
-        self.metrics['tours_by_status'] = self._fetch(cur,
-            "SELECT ts.name, COUNT(t.id) AS cnt FROM tour_status ts "
-            "LEFT JOIN tour t ON t.tour_status_id = ts.id GROUP BY ts.id, ts.name ORDER BY cnt DESC")
-
-        # Топ-10 маршрутов по рейтингу
-        self.metrics['top_routes'] = self._fetch(cur,
-            "SELECT r.name, r.route_type, r.distance_km, r.duration_h, "
-            "COALESCE(AVG(rev.rating), 0) AS avg_rating, COUNT(rev.id) AS review_count "
-            "FROM route r LEFT JOIN review rev ON rev.route_id = r.id "
-            "WHERE r.is_deleted = 0 GROUP BY r.id ORDER BY avg_rating DESC, review_count DESC LIMIT 10")
-
-        # Активность по дням (аудит-лог за 30 дней)
-        self.metrics['audit_30d'] = self._fetch(cur,
-            "SELECT DATE(created_at) AS d, COUNT(*) AS cnt FROM audit_log "
-            "WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY DATE(created_at) ORDER BY d")
-
-        # Топ-5 пользователей по маршрутам
-        self.metrics['top_authors'] = self._fetch(cur,
-            "SELECT u.name, COUNT(r.id) AS cnt FROM user_account u "
-            "LEFT JOIN route r ON r.user_account_id = u.id AND r.is_deleted = 0 "
-            "GROUP BY u.id ORDER BY cnt DESC LIMIT 5")
-
-        cur.close()
-        conn.close()
+        """Выборки берутся из connection.ReportRepo (SQL только в connection.py)."""
+        self.metrics.update(ReportRepo.dashboard_counts())
+        self.metrics['routes_by_type'] = ReportRepo.routes_by_type()
+        self.metrics['tours_by_status'] = ReportRepo.tours_by_status()
+        self.metrics['top_routes'] = ReportRepo.top_routes(10)
+        self.metrics['audit_30d'] = ReportRepo.audit_last_30_days()
+        self.metrics['top_authors'] = ReportRepo.top_authors(5)
         return True
 
     def create_metrics_table(self):
@@ -510,30 +487,13 @@ class DetailedReport(PDFReporter):
         super().__init__()
         self.report_type = report_type
 
-    def _connect(self):
-        return mysql.connector.connect(**DB_CONFIG)
-
     def generate_report(self, filename=None):
         if not filename:
             ts = datetime.now().strftime('%Y%m%d_%H%M%S')
             filename = str(PROJECT_ROOT / f'detailed_{self.report_type}_{ts}.pdf')
 
-        conn = self._connect()
-        cur = conn.cursor()
-
         if self.report_type == 'routes':
-            cur.execute("""
-                SELECT r.name, r.route_type, r.region, r.distance_km, r.duration_h,
-                       u.name AS author,
-                       COALESCE(AVG(rev.rating), 0) AS avg_rating,
-                       COUNT(rev.id) AS review_count
-                FROM route r
-                JOIN user_account u ON r.user_account_id = u.id
-                LEFT JOIN review rev ON rev.route_id = r.id
-                WHERE r.is_deleted = 0
-                GROUP BY r.id ORDER BY r.id DESC
-            """)
-            rows = cur.fetchall()
+            rows = ReportRepo.detailed_routes()
             title = 'Детальный отчёт: Маршруты'
             hdr = ['#', 'Название', 'Тип', 'Регион', 'Дист.', 'Длит.', 'Рейтинг', 'Отзывов', 'Автор']
             col_w = [10*mm, 38*mm, 18*mm, 28*mm, 16*mm, 14*mm, 16*mm, 14*mm, 24*mm]
@@ -542,26 +502,19 @@ class DetailedReport(PDFReporter):
                 # r[0]=name r[1]=type r[2]=region r[3]=dist r[4]=dur r[5]=author r[6]=avg_rating r[7]=review_count
                 avg_rating = float(r[6]) if r[6] else 0
                 data_rows.append([
-                    Paragraph(str(i), self.table_cell_center),
-                    Paragraph(str(r[0])[:25], self.table_cell_style),
-                    Paragraph(str(r[1]), self.table_cell_center),
-                    Paragraph(str(r[2])[:15], self.table_cell_style),
-                    Paragraph(f"{r[3]}", self.table_cell_center),
-                    Paragraph(f"{r[4]}ч", self.table_cell_center),
-                    Paragraph(f"{avg_rating:.1f}", self.table_cell_center),
-                    Paragraph(str(r[7]), self.table_cell_center),
-                    Paragraph(str(r[5])[:15], self.table_cell_style),
+                    str(i),
+                    str(r[0])[:25],
+                    str(r[1]),
+                    str(r[2])[:15],
+                    f"{r[3]}",
+                    f"{r[4]}ч",
+                    f"{avg_rating:.1f}",
+                    str(r[7]),
+                    str(r[5])[:15],
                 ])
+            center_cols = [0, 2, 4, 5, 6, 7]
         else:
-            cur.execute("""
-                SELECT t.name, t.start_date, t.end_date, ts.name AS status, u.name AS organizer,
-                       (SELECT COUNT(*) FROM route_tour rt WHERE rt.tour_id = t.id) AS route_count
-                FROM tour t
-                JOIN tour_status ts ON t.tour_status_id = ts.id
-                JOIN user_account u ON t.user_account_id = u.id
-                ORDER BY t.start_date DESC
-            """)
-            rows = cur.fetchall()
+            rows = ReportRepo.detailed_tours()
             title = 'Детальный отчёт: Туры'
             hdr = ['#', 'Название', 'Начало', 'Конец', 'Статус', 'Маршр.', 'Организатор']
             col_w = [10*mm, 40*mm, 24*mm, 24*mm, 24*mm, 16*mm, 30*mm]
@@ -570,17 +523,15 @@ class DetailedReport(PDFReporter):
                 sd = r[1].strftime('%d.%m.%Y') if r[1] else '—'
                 ed = r[2].strftime('%d.%m.%Y') if r[2] else '—'
                 data_rows.append([
-                    Paragraph(str(i), self.table_cell_center),
-                    Paragraph(str(r[0])[:25], self.table_cell_style),
-                    Paragraph(sd, self.table_cell_center),
-                    Paragraph(ed, self.table_cell_center),
-                    Paragraph(str(r[3]), self.table_cell_center),
-                    Paragraph(str(r[5]), self.table_cell_center),
-                    Paragraph(str(r[4])[:15], self.table_cell_style),
+                    str(i),
+                    str(r[0])[:25],
+                    sd,
+                    ed,
+                    str(r[3]),
+                    str(r[5]),
+                    str(r[4])[:15],
                 ])
-
-        cur.close()
-        conn.close()
+            center_cols = [0, 2, 3, 4, 5]
 
         # Построение документа
         doc = SimpleDocTemplate(
@@ -601,12 +552,7 @@ class DetailedReport(PDFReporter):
         story.append(Spacer(1, 10 * mm))
 
         # Таблица
-        full_data = [
-            [Paragraph(h, self.table_header_style) for h in hdr]
-        ] + data_rows
-        t = Table(full_data, colWidths=col_w, repeatRows=1)
-        t.setStyle(self.make_table_style(len(full_data)))
-        story.append(t)
+        story.extend(self.build_long_table(hdr, data_rows, col_w, center_cols=center_cols))
 
         story.append(Spacer(1, 10 * mm))
         story.append(Paragraph(

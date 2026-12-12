@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import base64
 import binascii
+import os
 import csv
 import hashlib
 import io
 import json
+import logging
+import time
 import math
 import re
 import shutil
@@ -19,10 +22,15 @@ from typing import Any, Optional
 import bcrypt
 
 from config import REGIONS
-from localization import tr
+from localization import tr, tr_fmt
 from security import generate_secret, matching_step, protect_secret, unprotect_secret
 from connection import (
     AuditRepo,
+    CHANGE_APPLIED,
+    CHANGE_CONFLICT,
+    CHANGE_FAILED,
+    ChangeQueueRepo,
+    ConnectionUnavailable,
     DatabaseError,
     IntegrityViolation,
     ImportPermissionError,
@@ -311,19 +319,75 @@ def reset_user_totp(session: Optional[Session], user: dict) -> None:
     AuditRepo.log("Сброс 2FA", "Успех", session.user_id, user["login"])
 
 
+REMEMBER_DEVICE_KEY = "remember_device"
+
+
+def _device_id() -> str:
+    """Случайный идентификатор установки: хранится в каталоге настроек пользователя, одинаков на всех ОС."""
+    import secrets
+
+    from config import user_config_path
+
+    path = user_config_path() / "device_id"
+    try:
+        value = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        value = ""
+    if len(value) >= 32:
+        return value
+    value = secrets.token_hex(16)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(value, encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return value
+
+
+def device_fingerprint() -> str:
+    """Отпечаток установки и пользователя ОС: при переносе файлов на другой компьютер не совпадает."""
+    import getpass
+    import hashlib
+
+    parts = [_device_id()]
+    try:
+        parts.append(getpass.getuser())
+    except (KeyError, OSError):
+        parts.append("")
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+
+def _clear_remembered() -> None:
+    delete_setting("remember_login")
+    delete_setting("remember_password")
+    delete_setting(REMEMBER_DEVICE_KEY)
+
+
+def _reset_if_foreign_device() -> None:
+    """Сохранённый вход работает только на том устройстве, где он был сохранён."""
+    if not get_setting("remember_login", ""):
+        return
+    if get_setting(REMEMBER_DEVICE_KEY, "") != device_fingerprint():
+        _clear_remembered()
+
+
 def remembered_login() -> str:
+    _reset_if_foreign_device()
     return get_setting("remember_login", "")
 
 
 def remember_login(login: Optional[str]) -> None:
     if login:
         set_setting("remember_login", login)
+        set_setting(REMEMBER_DEVICE_KEY, device_fingerprint())
     else:
-        delete_setting("remember_login")
+        _clear_remembered()
 
 
 def remembered_credentials() -> tuple[str, str]:
-    """Возвращает сохранённые для входа данные; пароль хранится только в защищённом DPAPI-виде."""
+    """Возвращает сохранённые для входа данные; пароль хранится только в зашифрованном виде (security.py)."""
+    _reset_if_foreign_device()
     login = get_setting("remember_login", "")
     protected_password = get_setting("remember_password", "")
     if not login or not protected_password:
@@ -339,8 +403,10 @@ def remembered_credentials() -> tuple[str, str]:
 def remember_credentials(login: Optional[str], password: Optional[str]) -> None:
     if login:
         set_setting("remember_login", login)
+        set_setting(REMEMBER_DEVICE_KEY, device_fingerprint())
     else:
         delete_setting("remember_login")
+        delete_setting(REMEMBER_DEVICE_KEY)
     if login and password:
         try:
             set_setting("remember_password", protect_secret(password))
@@ -413,22 +479,25 @@ def validate_point(point: dict) -> dict[str, str]:
     return errors
 
 
+log = logging.getLogger("legends_parma")
+
+CHANGE_ROUTE_SAVE = "route_save"
+CHANGE_ROUTE_DELETE = "route_delete"
+CHANGE_REVIEW_SAVE = "review_save"
+CHANGE_TOUR_SAVE = "tour_save"
+
+
 def save_route(
     session: Optional[Session], route_id: Optional[int], data: dict, points: list[dict],
     removed_point_ids: tuple = (),
-) -> int:
+) -> Optional[int]:
+    """Сохраняет маршрут. Возвращает id; None означает, что MySQL недоступен и изменение поставлено в офлайн-очередь."""
     session = require_user(session)
     errors = validate_route(data)
     for point in points:
         errors.update(validate_point(point))
     if errors:
         raise ValidationError(errors)
-    if route_id is not None:
-        route = RouteRepo.get(route_id)
-        if route is None or route["is_deleted"]:
-            raise ServiceError("Маршрут не найден")
-        if not session.can_edit_route(route["user_account_id"]):
-            raise PermissionDenied("Изменять маршрут может его автор или администратор")
     clean = {
         "name": data["name"].strip(),
         "description": _clean(data.get("description")),
@@ -437,18 +506,183 @@ def save_route(
         "duration_h": round(float(data["duration_h"]), 2),
         "region": data["region"].strip(),
     }
-    saved_id = RouteRepo.save(route_id, clean, points, session.user_id, tuple(removed_point_ids))
+    try:
+        if route_id is not None:
+            route = RouteRepo.get(route_id)
+            if route is None or route["is_deleted"]:
+                raise ServiceError("Маршрут не найден")
+            if not session.can_edit_route(route["user_account_id"]):
+                raise PermissionDenied("Изменять маршрут может его автор или администратор")
+        saved_id = RouteRepo.save(route_id, clean, points, session.user_id, tuple(removed_point_ids))
+    except ConnectionUnavailable:
+        ChangeQueueRepo.add(CHANGE_ROUTE_SAVE, {
+            "route_id": route_id, "data": clean, "points": points,
+            "removed_point_ids": list(removed_point_ids),
+            "user_id": session.user_id, "role": session.role,
+        }, time.time())
+        return None
     action = "Изменение маршрута" if route_id else "Создание маршрута"
     AuditRepo.log(action, "Успех", session.user_id, clean["name"], f"id={saved_id}")
     return saved_id
 
 
-def delete_route(session: Optional[Session], route: dict) -> None:
+def delete_route(session: Optional[Session], route: dict) -> bool:
+    """Перемещает маршрут в корзину. True — выполнено на сервере; False — поставлено в офлайн-очередь."""
     session = require_user(session)
     if not session.can_edit_route(route["user_account_id"]):
         raise PermissionDenied("Удалять маршрут может его автор или администратор")
-    RouteRepo.soft_delete(route["id"])
+    try:
+        RouteRepo.soft_delete(route["id"])
+    except ConnectionUnavailable:
+        ChangeQueueRepo.add(CHANGE_ROUTE_DELETE, {
+            "route_id": route["id"], "name": route["name"],
+            "author_id": route["user_account_id"],
+            "user_id": session.user_id, "role": session.role,
+        }, time.time())
+        return False
     AuditRepo.log("Удаление маршрута", "Успех", session.user_id, route["name"], f"id={route['id']}")
+    return True
+
+
+def _queued_author(payload: dict) -> Session:
+    """Сессия автора на момент изменения: нужна для проверки прав при отправке из очереди."""
+    return Session(user_id=payload["user_id"], login="", name="", role=payload["role"])
+
+
+def _apply_route_save(payload: dict, queued_at: float) -> tuple[str, str]:
+    author = _queued_author(payload)
+    route_id = payload["route_id"]
+    with mysql_transaction():
+        if route_id is not None:
+            current = RouteRepo.version(route_id, for_update=True)
+            if current is None or current["is_deleted"]:
+                return CHANGE_CONFLICT, "Маршрут удалён на сервере"
+            if current["version"] > queued_at:
+                return CHANGE_CONFLICT, "На сервере есть более поздняя версия маршрута"
+            route = RouteRepo.get(route_id)
+            if not author.can_edit_route(route["user_account_id"]):
+                return CHANGE_FAILED, "Нет прав на изменение маршрута"
+        saved_id = RouteRepo.save(
+            route_id, payload["data"], payload["points"], payload["user_id"],
+            tuple(payload["removed_point_ids"]),
+        )
+        action = "Изменение маршрута" if route_id else "Создание маршрута"
+        AuditRepo.log(f"{action} (из очереди)", "Успех", payload["user_id"],
+                      payload["data"]["name"], f"id={saved_id}")
+    return CHANGE_APPLIED, ""
+
+
+def _apply_route_delete(payload: dict, queued_at: float) -> tuple[str, str]:
+    author = _queued_author(payload)
+    route_id = payload["route_id"]
+    with mysql_transaction():
+        current = RouteRepo.version(route_id, for_update=True)
+        if current is None:
+            return CHANGE_CONFLICT, "Маршрут не найден на сервере"
+        if current["is_deleted"]:
+            return CHANGE_APPLIED, "Маршрут уже в корзине"
+        if current["version"] > queued_at:
+            return CHANGE_CONFLICT, "На сервере есть более поздняя версия маршрута"
+        if not author.can_edit_route(payload["author_id"]):
+            return CHANGE_FAILED, "Нет прав на удаление маршрута"
+        RouteRepo.soft_delete(route_id)
+        AuditRepo.log("Удаление маршрута (из очереди)", "Успех", payload["user_id"],
+                      payload["name"], f"id={route_id}")
+    return CHANGE_APPLIED, ""
+
+
+def _apply_review_save(payload: dict, queued_at: float) -> tuple[str, str]:
+    route_id = payload["route_id"]
+    user_id = payload["user_id"]
+    with mysql_transaction():
+        route = RouteRepo.version(route_id, for_update=True)
+        if route is None or route["is_deleted"]:
+            return CHANGE_CONFLICT, "Маршрут удалён на сервере"
+        existing = ReviewRepo.version_for_user(route_id, user_id, for_update=True)
+        if existing is not None and existing["version"] > queued_at:
+            return CHANGE_CONFLICT, "На сервере есть более поздний отзыв"
+        if existing is not None:
+            ReviewRepo.update(existing["id"], payload["rating"], payload["text"])
+        else:
+            ReviewRepo.create(route_id, user_id, payload["rating"], payload["text"])
+        AuditRepo.log(
+            "Изменение отзыва (из очереди)" if existing is not None else "Создание отзыва (из очереди)",
+            "Успех", user_id, f"route_id={route_id}", f"Оценка: {payload['rating']}",
+        )
+    return CHANGE_APPLIED, ""
+
+
+def _apply_tour_save(payload: dict, queued_at: float) -> tuple[str, str]:
+    author = _queued_author(payload)
+    tour_id = payload["tour_id"]
+    start = date.fromisoformat(payload["start"])
+    end = date.fromisoformat(payload["end"])
+    with mysql_transaction():
+        statuses = {status["id"]: status["name"] for status in TourRepo.statuses()}
+        target_status = statuses.get(payload["status_id"])
+        if target_status is None:
+            return CHANGE_FAILED, "Статус тура не найден"
+        if tour_id is not None:
+            current = TourRepo.version(tour_id, for_update=True)
+            if current is None:
+                return CHANGE_CONFLICT, "Тур не найден на сервере"
+            if current["version"] > queued_at:
+                return CHANGE_CONFLICT, "На сервере есть более поздняя версия тура"
+            if not can_edit_tour(author, current):
+                return CHANGE_FAILED, "Нет прав на изменение тура"
+            validate_tour_status_transition(statuses.get(current["tour_status_id"]), target_status)
+        else:
+            validate_tour_status_transition(None, target_status)
+        saved_id = TourRepo.save(tour_id, payload["name"], start, end, payload["status_id"],
+                                 payload["user_id"], payload["route_ids"])
+        AuditRepo.log(
+            "Изменение тура (из очереди)" if tour_id is not None else "Планирование тура (из очереди)",
+            "Успех", payload["user_id"], payload["name"], f"id={saved_id}",
+        )
+    return CHANGE_APPLIED, ""
+
+
+def _apply_queued_change(item: dict) -> tuple[str, str]:
+    payload = json.loads(item["payload"])
+    queued_at = float(item["queued_at"])
+    if item["op"] == CHANGE_ROUTE_SAVE:
+        return _apply_route_save(payload, queued_at)
+    if item["op"] == CHANGE_ROUTE_DELETE:
+        return _apply_route_delete(payload, queued_at)
+    if item["op"] == CHANGE_REVIEW_SAVE:
+        return _apply_review_save(payload, queued_at)
+    if item["op"] == CHANGE_TOUR_SAVE:
+        return _apply_tour_save(payload, queued_at)
+    return CHANGE_FAILED, "Неизвестная операция в очереди"
+
+
+def flush_change_queue() -> dict[str, int]:
+    """Отправляет офлайн-очередь на сервер по правилу «последняя запись побеждает».
+
+    Изменение применяется, если маршрут на сервере не менялся после момента изменения на этом компьютере
+    (сравнение по часам этого компьютера и сервера). Иначе сервер считается более новым:
+    изменение получает статус «Конфликт» и не применяется. Ошибка прав или данных — статус «Ошибка».
+    Очередь обрабатывается по порядку; при недоступности MySQL обработка останавливается.
+
+    Возвращает счётчики: applied, conflicts, failed, pending (остались в очереди).
+    """
+    counts = {"applied": 0, "conflicts": 0, "failed": 0, "pending": 0}
+    items = ChangeQueueRepo.pending()
+    status_keys = {CHANGE_APPLIED: "applied", CHANGE_CONFLICT: "conflicts", CHANGE_FAILED: "failed"}
+    for position, item in enumerate(items):
+        try:
+            status, message = _apply_queued_change(item)
+        except ConnectionUnavailable:
+            counts["pending"] = len(items) - position
+            break
+        except (ServiceError, DatabaseError) as exc:
+            status, message = CHANGE_FAILED, str(exc)
+        except Exception:  # непредвиденная ошибка не должна останавливать очередь
+            log.exception("Ошибка при отправке изменения из очереди")
+            status, message = CHANGE_FAILED, "Непредвиденная ошибка при отправке"
+        ChangeQueueRepo.set_status(item["id"], status, message or None)
+        counts[status_keys[status]] += 1
+    return counts
 
 
 def restore_route(session: Optional[Session], route: dict) -> None:
@@ -468,8 +702,12 @@ def purge_trash() -> int:
 
 def save_review(
     session: Optional[Session], route_id: int, rating: int, text: str
-) -> bool:
-    """Сохраняет отзыв; возвращает True, если изменён ранее оставленный отзыв."""
+) -> Optional[bool]:
+    """Сохраняет отзыв.
+
+    Возвращает True, если изменён ранее оставленный отзыв; False — опубликован новый;
+    None — MySQL недоступен, отзыв поставлен в офлайн-очередь.
+    """
     session = require_user(session)
     errors: dict[str, str] = {}
     if not 1 <= rating <= 5:
@@ -480,14 +718,22 @@ def save_review(
         errors["text"] = "Отзыв не длиннее 2000 символов"
     if errors:
         raise ValidationError(errors)
-    route = RouteRepo.get(route_id)
-    if route is None or route["is_deleted"]:
-        raise ValidationError({"route": "Маршрут не найден или удалён"})
-    existing = ReviewRepo.get_user_review(route_id, session.user_id)
-    if existing:
-        ReviewRepo.update(existing["id"], rating, text.strip())
-    else:
-        ReviewRepo.create(route_id, session.user_id, rating, text.strip())
+    clean_text = text.strip()
+    try:
+        route = RouteRepo.get(route_id)
+        if route is None or route["is_deleted"]:
+            raise ValidationError({"route": "Маршрут не найден или удалён"})
+        existing = ReviewRepo.get_user_review(route_id, session.user_id)
+        if existing:
+            ReviewRepo.update(existing["id"], rating, clean_text)
+        else:
+            ReviewRepo.create(route_id, session.user_id, rating, clean_text)
+    except ConnectionUnavailable:
+        ChangeQueueRepo.add(CHANGE_REVIEW_SAVE, {
+            "route_id": route_id, "user_id": session.user_id, "role": session.role,
+            "rating": rating, "text": clean_text,
+        }, time.time())
+        return None
     AuditRepo.log(
         "Изменение отзыва" if existing else "Создание отзыва",
         "Успех", session.user_id, f"route_id={route_id}", f"Оценка: {rating}",
@@ -545,29 +791,38 @@ def save_tour(
     end: date,
     status_id: Any,
     route_ids: list[int],
-) -> int:
+) -> Optional[int]:
+    """Сохраняет тур; возвращает id. None — MySQL недоступен, тур поставлен в офлайн-очередь."""
     session = require_user(session)
     errors = validate_tour(name, start, end, status_id, route_ids)
     if errors:
         raise ValidationError(errors)
-    if tour_id is not None:
-        tour = TourRepo.get(tour_id)
-        if tour is None:
-            raise ServiceError("Тур не найден")
-        if not can_edit_tour(session, tour):
-            raise PermissionDenied("Изменять тур может его организатор или администратор")
-        statuses = {status["id"]: status["name"] for status in TourRepo.statuses()}
-        target_status = statuses.get(status_id)
-        if target_status is None:
-            raise ServiceError("Статус тура не найден")
-        validate_tour_status_transition(tour["status"], target_status)
-    else:
-        statuses = {status["id"]: status["name"] for status in TourRepo.statuses()}
-        target_status = statuses.get(status_id)
-        if target_status is None:
-            raise ServiceError("Статус тура не найден")
-        validate_tour_status_transition(None, target_status)
-    saved_id = TourRepo.save(tour_id, name.strip(), start, end, status_id, session.user_id, route_ids)
+    try:
+        if tour_id is not None:
+            tour = TourRepo.get(tour_id)
+            if tour is None:
+                raise ServiceError("Тур не найден")
+            if not can_edit_tour(session, tour):
+                raise PermissionDenied("Изменять тур может его организатор или администратор")
+            statuses = {status["id"]: status["name"] for status in TourRepo.statuses()}
+            target_status = statuses.get(status_id)
+            if target_status is None:
+                raise ServiceError("Статус тура не найден")
+            validate_tour_status_transition(tour["status"], target_status)
+        else:
+            statuses = {status["id"]: status["name"] for status in TourRepo.statuses()}
+            target_status = statuses.get(status_id)
+            if target_status is None:
+                raise ServiceError("Статус тура не найден")
+            validate_tour_status_transition(None, target_status)
+        saved_id = TourRepo.save(tour_id, name.strip(), start, end, status_id, session.user_id, route_ids)
+    except ConnectionUnavailable:
+        ChangeQueueRepo.add(CHANGE_TOUR_SAVE, {
+            "tour_id": tour_id, "name": name.strip(), "start": start, "end": end,
+            "status_id": status_id, "route_ids": list(route_ids),
+            "user_id": session.user_id, "role": session.role,
+        }, time.time())
+        return None
     AuditRepo.log(
         "Изменение тура" if tour_id else "Планирование тура",
         "Успех", session.user_id, name.strip(), f"id={saved_id}",
@@ -615,6 +870,23 @@ def set_user_blocked(session: Optional[Session], user: dict, blocked: bool) -> N
         "Блокировка пользователя" if blocked else "Разблокировка пользователя",
         "Успех", session.user_id, user["login"],
     )
+
+
+def delete_user(session: Optional[Session], user: dict) -> None:
+    """Физически удаляет учётную запись, если на неё не ссылаются маршруты, туры или отзывы."""
+    session = require_admin(session)
+    if user["id"] == session.user_id:
+        raise ServiceError("Нельзя удалить собственную учётную запись")
+    counts = UserRepo.dependency_counts(user["id"])
+    busy = [title for key, title in (("routes", "маршруты"), ("tours", "туры"), ("reviews", "отзывы"))
+            if counts.get(key)]
+    if busy:
+        raise ServiceError(
+            tr_fmt("Нельзя удалить пользователя: за ним числятся {records}. Заблокируйте учётную запись вместо удаления.",
+                   records=", ".join(busy))
+        )
+    UserRepo.delete(user["id"])
+    AuditRepo.log("Удаление пользователя", "Успех", session.user_id, user["login"])
 
 
 def _gpx_number(value: Any) -> str:
@@ -716,7 +988,7 @@ def load_dataset(
                 "region": r["region"],
                 "rating": round(float(r["avg_rating"]), 1) if r["avg_rating"] else None,
             }
-            for r in RouteRepo.list(
+            for r in RouteRepo.list_for_export(
                 search=filters.get("search", ""),
                 route_type=filters.get("route_type", ""),
                 region=filters.get("region", ""),
@@ -1040,7 +1312,7 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
                         sizes, labels=labels, autopct='%1.1f%%',
                         colors=colors, startangle=90
                     )
-                    ax.set_title('Распределение по типу', fontsize=14, fontweight='bold', pad=20)
+                    ax.set_title(tr('Распределение по типу'), fontsize=14, fontweight='bold', pad=20)
                     
                     # Сохраняем в временный файл
                     with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as tmp:
@@ -1071,7 +1343,7 @@ def _excel_bytes(sheets: dict[str, tuple[list[str], list[dict]]]) -> bytes:
                     
                     fig, ax = plt.subplots(figsize=(10, 6))
                     ax.hist(values, bins=10, color='#2ecc71', edgecolor='black', alpha=0.7)
-                    ax.set_title(f'Распределение: {num_col}', fontsize=14, fontweight='bold', pad=20)
+                    ax.set_title(tr_fmt('Распределение: {column}', column=num_col), fontsize=14, fontweight='bold', pad=20)
                     ax.set_xlabel(num_col, fontsize=12)
                     ax.set_ylabel('Количество', fontsize=12)
                     ax.grid(axis='y', alpha=0.3)
@@ -1215,12 +1487,12 @@ def paginate_records(records: list[dict], page: int, page_size: int) -> tuple[li
 def generate_full_report(session: Optional[Session], report_type: str, output_path: str) -> list[str]:
     """Генерирует полноценный отчёт с графиками и аналитикой через reports.py."""
     session = require_user(session)
-    # reports.py входит в сборку PyInstaller (--onefile) как модуль: файла на диске рядом
-    # с программой может не быть, поэтому проверяем наличие модуля, а не файла.
+    # reports.py входит в сборку PyInstaller как модуль: отдельного файла рядом с программой
+    # может не быть, поэтому проверяем наличие модуля, а не файла.
     try:
         import reports
     except ImportError as exc:
-        raise ServiceError(f"Модуль отчётов недоступен: {exc}")
+        raise ServiceError(tr_fmt("Модуль отчётов недоступен: {error}", error=exc))
     try:
         if report_type == 'statistical':
             report = reports.StatisticalReport()
@@ -1229,14 +1501,14 @@ def generate_full_report(session: Optional[Session], report_type: str, output_pa
         elif report_type == 'detailed_tours':
             report = reports.DetailedReport(report_type='tours')
         else:
-            raise ServiceError(f"Неизвестный тип отчёта: {report_type}")
+            raise ServiceError(tr_fmt("Неизвестный тип отчёта: {type}", type=report_type))
         if report.generate_report(output_path) is False:
-            raise ServiceError("Не удалось собрать данные для отчёта")
+            raise ServiceError(tr("Не удалось собрать данные для отчёта"))
 
         AuditRepo.log("Генерация отчёта", "Успех", session.user_id, output_path, f"Тип: {report_type}")
         return [output_path]
     except Exception as e:
-        raise ServiceError(f"Ошибка генерации отчёта: {e}")
+        raise ServiceError(tr_fmt("Ошибка генерации отчёта: {error}", error=e))
 
 
 def export_data(
@@ -1526,7 +1798,7 @@ def _check_routes(rows: list[dict], errors: list) -> tuple[list[dict], int]:
 def _check_points(rows: list[dict], errors: list) -> tuple[list[dict], int]:
     checker = _RowChecker(errors)
     reserves = {r["name"].casefold(): r["id"] for r in ReserveRepo.list_all()}
-    route_names = {r["name"].casefold() for r in RouteRepo.list()}
+    route_names = {r["name"].casefold() for r in RouteRepo.list_brief()}
     records, seen, duplicates = [], set(), 0
     for index, row in enumerate(rows, 2):
         checker.line = index

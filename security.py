@@ -1,9 +1,8 @@
-"""Windows DPAPI helpers for application secrets."""
+"""Защита секретов приложения (AES-GCM с локальным ключом) и TOTP-коды. Одинаково на всех ОС."""
 from __future__ import annotations
 
 import base64
 import binascii
-import ctypes
 import hashlib
 import hmac
 import os
@@ -11,11 +10,10 @@ import re
 import secrets
 import struct
 import time
-from ctypes import wintypes
+from pathlib import Path
 from typing import Optional
 from urllib.parse import quote, urlencode
 
-SECRET_PREFIX = "dpapi:v1:"
 _TOTP_CODE_PATTERN = re.compile(r"\d{6}")
 _TOTP_PERIOD_SECONDS = 30
 
@@ -59,62 +57,70 @@ def provisioning_uri(secret: str, account: str, issuer: str = "Legends of Parma"
     return f"otpauth://totp/{label}?{query}"
 
 
-class _DataBlob(ctypes.Structure):
-    _fields_ = [
-        ("cbData", wintypes.DWORD),
-        ("pbData", ctypes.POINTER(ctypes.c_ubyte)),
-    ]
+LOCAL_SECRET_PREFIX = "local:v1:"
+_LOCAL_SECRET_AAD = b"legends-parma-secret"
+_LOCAL_KEY_FILE = "secret.key"
 
 
-def _dpapi_transform(value: bytes, protect: bool) -> bytes:
-    if os.name != "nt":
-        raise RuntimeError("Защита секретов доступна только в Windows")
-    source = ctypes.create_string_buffer(value, len(value))
-    input_blob = _DataBlob(
-        len(value), ctypes.cast(source, ctypes.POINTER(ctypes.c_ubyte))
-    )
-    output_blob = _DataBlob()
-    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    if protect:
-        transform = crypt32.CryptProtectData
-        transform.argtypes = [
-            ctypes.POINTER(_DataBlob), wintypes.LPCWSTR, ctypes.POINTER(_DataBlob),
-            ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(_DataBlob),
-        ]
-        ok = transform(
-            ctypes.byref(input_blob), "Legends Parma protected secret", None, None, None,
-            0x1, ctypes.byref(output_blob),
-        )
+def _local_key_path() -> Path:
+    """Файл ключа защиты секретов в каталоге настроек пользователя (права 600 там, где ОС их поддерживает)."""
+    override = os.getenv("LP_SECRET_KEY_FILE")
+    if override:
+        return Path(override)
+    from config import user_config_path
+
+    return user_config_path() / _LOCAL_KEY_FILE
+
+
+def _local_key() -> bytes:
+    path = _local_key_path()
+    if path.exists():
+        key = path.read_bytes()
     else:
-        transform = crypt32.CryptUnprotectData
-        transform.argtypes = [
-            ctypes.POINTER(_DataBlob), ctypes.POINTER(wintypes.LPWSTR),
-            ctypes.POINTER(_DataBlob), ctypes.c_void_p, ctypes.c_void_p,
-            wintypes.DWORD, ctypes.POINTER(_DataBlob),
-        ]
-        ok = transform(
-            ctypes.byref(input_blob), None, None, None, None, 0x1,
-            ctypes.byref(output_blob),
-        )
-    transform.restype = wintypes.BOOL
-    if not ok:
-        raise ctypes.WinError(ctypes.get_last_error())
+        path.parent.mkdir(parents=True, exist_ok=True)
+        key = secrets.token_bytes(32)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            return _local_key()
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(key)
+    if len(key) != 32:
+        raise RuntimeError("Повреждён файл ключа защиты секретов")
+    return key
+
+
+def _local_protect(value: str) -> str:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    nonce = secrets.token_bytes(12)
+    sealed = AESGCM(_local_key()).encrypt(nonce, value.encode("utf-8"), _LOCAL_SECRET_AAD)
+    return LOCAL_SECRET_PREFIX + base64.b64encode(nonce + sealed).decode("ascii")
+
+
+def _local_unprotect(value: str) -> str:
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    raw = base64.b64decode(value.removeprefix(LOCAL_SECRET_PREFIX), validate=True)
+    if len(raw) <= 12:
+        raise ValueError("Неверный формат защищённого секрета")
     try:
-        return ctypes.string_at(output_blob.pbData, output_blob.cbData)
-    finally:
-        kernel32.LocalFree.argtypes = [ctypes.c_void_p]
-        kernel32.LocalFree.restype = ctypes.c_void_p
-        kernel32.LocalFree(output_blob.pbData)
+        plain = AESGCM(_local_key()).decrypt(raw[:12], raw[12:], _LOCAL_SECRET_AAD)
+    except InvalidTag as exc:
+        raise ValueError("Не удалось расшифровать секрет (ключ другой или данные повреждены)") from exc
+    return plain.decode("utf-8")
 
 
 def protect_secret(value: str) -> str:
-    protected = _dpapi_transform(value.encode("utf-8"), protect=True)
-    return SECRET_PREFIX + base64.b64encode(protected).decode("ascii")
+    """Шифрует секрет AES-GCM с локальным ключом. Одинаково на Windows, Linux и macOS."""
+    return _local_protect(value)
 
 
 def unprotect_secret(value: str) -> str:
-    if not value.startswith(SECRET_PREFIX):
-        raise ValueError("Неверный формат защищённого секрета")
-    protected = base64.b64decode(value.removeprefix(SECRET_PREFIX), validate=True)
-    return _dpapi_transform(protected, protect=False).decode("utf-8")
+    """Расшифровывает секрет. Записи старого формата (Windows DPAPI) не читаются: их нужно ввести заново."""
+    if value.startswith(LOCAL_SECRET_PREFIX):
+        return _local_unprotect(value)
+    if value.startswith("dpapi:"):
+        raise ValueError("Секрет записан старым способом защиты и не читается. Введите его заново.")
+    raise ValueError("Неверный формат защищённого секрета")

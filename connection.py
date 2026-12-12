@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 import logging
 import queue
 import sqlite3
@@ -12,14 +13,17 @@ import threading
 import time
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any, Generator, Optional
 
 import mysql.connector
 from mysql.connector import Error as MySQLError
 from mysql.connector import IntegrityError
 
+from security import protect_secret, unprotect_secret
 from config import (
     DB_CONFIG,
+    DB_ISOLATION_LEVEL,
     DB_POOL_SIZE,
     LOGIN_LOCK_MINUTES,
     LOGIN_MAX_ATTEMPTS,
@@ -38,6 +42,10 @@ class DatabaseError(Exception):
 
 class IntegrityViolation(DatabaseError):
     pass
+
+
+class ConnectionUnavailable(DatabaseError):
+    """MySQL недоступен (сервер не запущен, сеть разорвана). Изменение можно поставить в офлайн-очередь."""
 
 
 class ImportPermissionError(Exception):
@@ -76,6 +84,8 @@ def _russian_message(exc: MySQLError) -> str:
 
 
 def _convert_error(exc: MySQLError) -> DatabaseError:
+    if getattr(exc, "errno", None) in CONNECTION_ERRORS:
+        return ConnectionUnavailable(_russian_message(exc))
     if isinstance(exc, IntegrityError):
         return IntegrityViolation(_russian_message(exc))
     return DatabaseError(_russian_message(exc))
@@ -88,9 +98,11 @@ class _Pool:
     """Небольшой пул соединений: соединения создаются по мере необходимости и переиспользуются."""
 
     IDLE_PING_SECONDS = 20
+    _generation = 0          # увеличивается при смене параметров подключения (см. reset)
 
     def __init__(self, size: int):
         self._size = size
+        self._generation = 0
         self._idle: queue.LifoQueue = queue.LifoQueue()
         self._created = 0
         self._lock = threading.Lock()
@@ -99,7 +111,13 @@ class _Pool:
     def _connect(self):
         started = time.monotonic()
         conn = mysql.connector.connect(**DB_CONFIG)
+        cur = conn.cursor()
+        try:
+            cur.execute(f"SET SESSION TRANSACTION ISOLATION LEVEL {DB_ISOLATION_LEVEL}")
+        finally:
+            cur.close()
         conn.lp_last_used = time.monotonic()
+        conn.lp_generation = self._generation
         elapsed = time.monotonic() - started
         if elapsed > SLOW_DB_SECONDS:
             log.warning("Подключение к MySQL заняло %.2f с", elapsed)
@@ -139,8 +157,23 @@ class _Pool:
         return conn
 
     def release(self, conn) -> None:
+        if getattr(conn, "lp_generation", None) != self._generation:
+            self.discard(conn)   # соединение к прежней базе (до смены параметров): не возвращаем в пул
+            return
         conn.lp_last_used = time.monotonic()
         self._idle.put(conn)
+
+    def reset(self) -> None:
+        """После смены параметров подключения: простаивающие соединения закрываются, новые открываются
+        с актуальными DB_CONFIG; занятые соединения закроются при возврате в пул."""
+        with self._connect_lock:
+            self._generation += 1
+            while True:
+                try:
+                    conn = self._idle.get_nowait()
+                except queue.Empty:
+                    break
+                self.discard(conn)
 
     def warm_up(self, count: int) -> None:
         """Заранее открывает соединения, чтобы первые обращения окон не ждали подключения."""
@@ -194,7 +227,12 @@ def get_mysql_connection():
     try:
         return _pool.acquire()
     except MySQLError as exc:
-        raise DatabaseError(_russian_message(exc)) from exc
+        raise _convert_error(exc) from exc
+
+
+def reset_connection_pool() -> None:
+    """Применяет новые параметры подключения (DB_CONFIG) к пулу без перезапуска программы."""
+    _pool.reset()
 
 
 def release_mysql_connection(conn, broken: bool = False) -> None:
@@ -244,10 +282,10 @@ def mysql_transaction() -> Generator[None, None, None]:
 
 
 @contextmanager
-def _shared_cursor(conn) -> Generator[Any, None, None]:
+def _shared_cursor(conn, raw: bool = False) -> Generator[Any, None, None]:
     """Курсор внутри общей транзакции (см. mysql_transaction). Ошибка помечает транзакцию
     как неуспешную: она будет откатана целиком, даже если вызывающий код перехватил исключение."""
-    cursor = conn.cursor(dictionary=True, buffered=True)
+    cursor = conn.cursor(dictionary=not raw, raw=raw, buffered=True)
     try:
         yield cursor
     except MySQLError as exc:
@@ -266,11 +304,13 @@ def _shared_cursor(conn) -> Generator[Any, None, None]:
 
 
 @contextmanager
-def mysql_cursor() -> Generator[Any, None, None]:
-    """Курсор с транзакцией: commit при успехе, rollback при любой ошибке."""
+def mysql_cursor(raw: bool = False) -> Generator[Any, None, None]:
+    """Курсор с транзакцией: commit при успехе, rollback при любой ошибке.
+    raw=True — курсор без конвертеров (значения приходят как bytes/int/float по протоколу);
+    для больших выборок, где разбор словарей и конвертеров стоит дороже самой выборки."""
     shared = getattr(_tx_state, "conn", None)
     if shared is not None:
-        with _shared_cursor(shared) as cursor:
+        with _shared_cursor(shared, raw=raw) as cursor:
             yield cursor
         return
     started = time.monotonic()
@@ -278,7 +318,7 @@ def mysql_cursor() -> Generator[Any, None, None]:
     cursor = None
     broken = False
     try:
-        cursor = conn.cursor(dictionary=True, buffered=True)
+        cursor = conn.cursor(dictionary=not raw, raw=raw, buffered=True)
         yield cursor
         conn.commit()
         elapsed = time.monotonic() - started
@@ -367,9 +407,25 @@ def init_sqlite() -> None:
                 created_at     TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
                 last_error     TEXT
             );
+            CREATE TABLE IF NOT EXISTS change_queue (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                op         TEXT NOT NULL,
+                payload    TEXT NOT NULL,
+                queued_at  REAL NOT NULL,
+                status     TEXT NOT NULL DEFAULT 'В очереди',
+                last_error TEXT,
+                applied_at TEXT
+            );
             CREATE TABLE IF NOT EXISTS app_settings (
                 key   TEXT PRIMARY KEY,
                 value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS notification_journal (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+                kind       TEXT NOT NULL,
+                title      TEXT NOT NULL,
+                body       TEXT NOT NULL
             );
             """
         )
@@ -411,6 +467,60 @@ def delete_setting(key: str) -> None:
         cur.execute("DELETE FROM app_settings WHERE key = ?", (key,))
 
 
+def _seal(text: str) -> str:
+    """Шифрует текст локальной записи SQLite (AES-GCM с локальным ключом, одинаково на всех ОС)."""
+    return protect_secret(text)
+
+
+def _open(text: str) -> str:
+    """Расшифровывает запись. Строки, записанные до шифрования (JSON или пусто), возвращаются как есть."""
+    if text[:1] in ("{", "[", ""):
+        return text
+    return unprotect_secret(text)
+
+
+def _open_safe(text: str) -> Optional[str]:
+    """Как _open, но не падает: None, если ключ другой или запись повреждена."""
+    try:
+        return _open(text)
+    except (ValueError, OSError, RuntimeError):
+        log.warning("Не удалось расшифровать локальную запись")
+        return None
+
+
+NOTIFICATION_JOURNAL_LIMIT = 500
+
+
+class NotificationRepo:
+    """Журнал уведомлений, показанных пользователю (успех, предупреждение, ошибка)."""
+
+    @staticmethod
+    def add(kind: str, title: str, body: str) -> None:
+        with sqlite_cursor() as cur:
+            cur.execute(
+                "INSERT INTO notification_journal (kind, title, body) VALUES (?, ?, ?)",
+                (kind, title, _seal(body)),
+            )
+            cur.execute(
+                "DELETE FROM notification_journal WHERE id <= "
+                "(SELECT COALESCE(MAX(id), 0) FROM notification_journal) - ?",
+                (NOTIFICATION_JOURNAL_LIMIT,),
+            )
+
+    @staticmethod
+    def recent(limit: int = 200) -> list[dict]:
+        with sqlite_cursor() as cur:
+            cur.execute(
+                "SELECT created_at, kind, title, body FROM notification_journal "
+                "ORDER BY id DESC LIMIT ?",
+                (int(limit),),
+            )
+            rows = [dict(row) for row in cur.fetchall()]
+        for row in rows:
+            row["body"] = _open_safe(row["body"]) or "(не удалось расшифровать)"
+        return rows
+
+
 class CacheRepo:
     """Локальный кеш ответов внешних сервисов."""
 
@@ -422,7 +532,14 @@ class CacheRepo:
                 (key,),
             )
             row = cur.fetchone()
-            return dict(row) if row else None
+        if not row:
+            return None
+        result = dict(row)
+        plain = _open_safe(result["response"])
+        if plain is None:
+            return None  # нечитаемая запись считается промахом кеша
+        result["response"] = plain
+        return result
 
     @staticmethod
     def put(key: str, service: str, response: str, created_at: str, expires_at: str) -> None:
@@ -430,17 +547,17 @@ class CacheRepo:
             cur.execute(
                 "INSERT OR REPLACE INTO api_cache "
                 "(cache_key, service, response, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
-                (key, service, response, created_at, expires_at),
+                (key, service, _seal(response), created_at, expires_at),
             )
 
     @staticmethod
     def stats(now_text: str) -> dict:
         with sqlite_cursor() as cur:
-            cur.execute(
-                "SELECT COUNT(*) AS total, COALESCE(SUM(LENGTH(response)), 0) AS size FROM api_cache"
-            )
-            row = cur.fetchone()
-            total, size = row["total"], row["size"]
+            cur.execute("SELECT COUNT(*) AS total FROM api_cache")
+            total = cur.fetchone()["total"]
+            # размер считается по открытому тексту, а не по зашифрованной строке
+            cur.execute("SELECT response FROM api_cache")
+            size = sum(len(_open_safe(r["response"]) or "") for r in cur.fetchall())
             cur.execute("SELECT COUNT(*) AS cnt FROM api_cache WHERE expires_at >= ?", (now_text,))
             valid = cur.fetchone()["cnt"]
             cur.execute("SELECT service, COUNT(*) AS cnt FROM api_cache GROUP BY service")
@@ -468,6 +585,82 @@ class CacheRepo:
             return cur.rowcount
 
 
+CHANGE_PENDING = "В очереди"
+CHANGE_APPLIED = "Применено"
+CHANGE_CONFLICT = "Конфликт"
+CHANGE_FAILED = "Ошибка"
+
+
+def _json_default(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    raise TypeError(f"Не сериализуется в очередь: {type(value).__name__}")
+
+
+class ChangeQueueRepo:
+    """Офлайн-очередь изменений бизнес-данных. Хранится локально в SQLite."""
+
+    @staticmethod
+    def add(op: str, payload: dict, queued_at: float) -> int:
+        with sqlite_cursor() as cur:
+            cur.execute(
+                "INSERT INTO change_queue (op, payload, queued_at, status) VALUES (?, ?, ?, ?)",
+                (op, _seal(json.dumps(payload, ensure_ascii=False, default=_json_default)),
+                 queued_at, CHANGE_PENDING),
+            )
+            return cur.lastrowid
+
+    @staticmethod
+    def pending() -> list[dict]:
+        with sqlite_cursor() as cur:
+            cur.execute(
+                "SELECT id, op, payload, queued_at FROM change_queue "
+                "WHERE status = ? ORDER BY queued_at, id",
+                (CHANGE_PENDING,),
+            )
+            rows = [dict(row) for row in cur.fetchall()]
+        result = []
+        for row in rows:
+            plain = _open_safe(row["payload"])
+            if plain is None:
+                # запись не читается ключом: не применяем, помечаем ошибкой
+                ChangeQueueRepo.set_status(row["id"], CHANGE_FAILED, "Не удалось расшифровать запись очереди")
+                continue
+            row["payload"] = plain
+            result.append(row)
+        return result
+
+    @staticmethod
+    def pending_count() -> int:
+        with sqlite_cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM change_queue WHERE status = ?", (CHANGE_PENDING,))
+            return cur.fetchone()[0]
+
+    @staticmethod
+    def set_status(item_id: int, status: str, error: Optional[str] = None) -> None:
+        applied_at = datetime.now().isoformat(timespec="seconds") if status != CHANGE_PENDING else None
+        with sqlite_cursor() as cur:
+            cur.execute(
+                "UPDATE change_queue SET status = ?, last_error = ?, applied_at = ? WHERE id = ?",
+                (status, error, applied_at, item_id),
+            )
+
+    @staticmethod
+    def recent(limit: int = 100) -> list[dict]:
+        with sqlite_cursor() as cur:
+            cur.execute(
+                "SELECT id, op, payload, queued_at, status, last_error, applied_at "
+                "FROM change_queue ORDER BY id DESC LIMIT ?",
+                (limit,),
+            )
+            rows = [dict(row) for row in cur.fetchall()]
+        for row in rows:
+            row["payload"] = _open_safe(row["payload"]) or "{}"
+        return rows
+
+
 class QueueRepo:
     """Очередь запросов к внешним сервисам, ожидающих синхронизации."""
 
@@ -475,15 +668,15 @@ class QueueRepo:
     def add(service: str, payload: str, status: str) -> int:
         with sqlite_cursor() as cur:
             cur.execute(
-                "SELECT id FROM sync_queue WHERE service = ? AND request_params = ? AND status = ?",
-                (service, payload, status),
+                "SELECT id, request_params FROM sync_queue WHERE service = ? AND status = ?",
+                (service, status),
             )
-            row = cur.fetchone()
-            if row:
-                return row["id"]
+            for row in cur.fetchall():
+                if _open_safe(row["request_params"]) == payload:
+                    return row["id"]
             cur.execute(
                 "INSERT INTO sync_queue (service, request_params, status) VALUES (?, ?, ?)",
-                (service, payload, status),
+                (service, _seal(payload), status),
             )
             return cur.lastrowid
 
@@ -495,7 +688,10 @@ class QueueRepo:
                 "FROM sync_queue ORDER BY id DESC LIMIT ?",
                 (limit,),
             )
-            return [dict(r) for r in cur.fetchall()]
+            rows = [dict(r) for r in cur.fetchall()]
+        for row in rows:
+            row["request_params"] = _open_safe(row["request_params"]) or ""
+        return rows
 
     @staticmethod
     def set_status(item_id: int, status: str, error: Optional[str]) -> None:
@@ -579,6 +775,28 @@ class UserRepo:
                 "UPDATE user_account SET is_blocked = %s WHERE id = %s",
                 (1 if blocked else 0, user_id),
             )
+
+    @staticmethod
+    def dependency_counts(user_id: int) -> dict:
+        """Сколько записей ссылаются на пользователя (ограничения RESTRICT не дадут его удалить)."""
+        with mysql_cursor() as cur:
+            cur.execute(
+                "SELECT (SELECT COUNT(*) FROM route WHERE user_account_id = %s) AS routes, "
+                "(SELECT COUNT(*) FROM tour WHERE user_account_id = %s) AS tours, "
+                "(SELECT COUNT(*) FROM review WHERE user_account_id = %s) AS reviews",
+                (user_id, user_id, user_id),
+            )
+            row = cur.fetchone() or {}
+            return {"routes": int(row.get("routes") or 0), "tours": int(row.get("tours") or 0),
+                    "reviews": int(row.get("reviews") or 0)}
+
+    @staticmethod
+    def delete(user_id: int) -> None:
+        """Физическое удаление учётной записи. Журнал аудита сохраняется (user_account_id станет NULL)."""
+        with mysql_cursor() as cur:
+            cur.execute("DELETE FROM user_account WHERE id = %s", (user_id,))
+            if cur.rowcount != 1:
+                raise DatabaseError("Пользователь не найден")
 
     @staticmethod
     def set_password_hash(user_id: int, password_hash: str) -> None:
@@ -750,13 +968,38 @@ class AdminStatsRepo:
             return [(row["name"], row["cnt"]) for row in cur.fetchall()]
 
 
+# Средняя оценка и число отзывов хранятся в route (rating_avg, rating_count) и поддерживаются триггерами
+# (миграция 2026_12_14). Запросы читают таблицу route напрямую: права выдаются на таблицы, а на представление
+# v_route_catalog у пользователя приложения (lp_app) прав нет, и каталог падал бы с ошибкой 1142.
+# AS avg_rating — COALESCE(rating_avg, 0): 0, если отзывов нет.
 _ROUTE_SELECT = (
     "SELECT r.id, r.name, r.description, r.route_type, r.distance_km, r.duration_h, "
-    "r.region, r.is_deleted, r.deleted_at, r.user_account_id, "
-    "COALESCE((SELECT AVG(rev.rating) FROM review rev WHERE rev.route_id = r.id), 0) "
-    "AS avg_rating "
+    "r.region, r.is_deleted, r.deleted_at, r.user_account_id, COALESCE(r.rating_avg, 0) AS avg_rating "
     "FROM route r"
 )
+
+
+def _route_where(
+    search: str = "",
+    route_type: str = "",
+    region: str = "",
+    show_deleted: bool = False,
+) -> tuple[str, list[Any]]:
+    """Условия каталога маршрутов. Одни и те же для списка страницы и для COUNT."""
+    clauses: list[str] = []
+    params: list[Any] = []
+    if not show_deleted:
+        clauses.append("r.is_deleted = 0")
+    if search:
+        clauses.append("r.name LIKE %s")
+        params.append(_like(search))
+    if route_type:
+        clauses.append("r.route_type = %s")
+        params.append(route_type)
+    if region:
+        clauses.append("r.region = %s")
+        params.append(region)
+    return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
 
 
 def _route_listing_query(
@@ -765,21 +1008,96 @@ def _route_listing_query(
     region: str = "",
     show_deleted: bool = False,
 ) -> tuple[str, list[Any]]:
-    sql = _ROUTE_SELECT + " WHERE 1 = 1"
-    params: list[Any] = []
-    if not show_deleted:
-        sql += " AND r.is_deleted = 0"
-    if search:
-        sql += " AND r.name LIKE %s"
-        params.append(_like(search))
-    if route_type:
-        sql += " AND r.route_type = %s"
-        params.append(route_type)
-    if region:
-        sql += " AND r.region = %s"
-        params.append(region)
-    return sql + " ORDER BY r.name", params
+    where, params = _route_where(search, route_type, region, show_deleted)
+    return _ROUTE_SELECT + where + " ORDER BY r.name, r.id", params
 
+
+def _text(value: Any) -> Optional[str]:
+    """Строка из сырого курсора: bytes → str (utf-8); None остаётся None."""
+    if value is None:
+        return None
+    return value.decode("utf-8") if isinstance(value, (bytes, bytearray)) else str(value)
+
+
+def _num(value: Any) -> Optional[float]:
+    """Число из сырого курсора (bytes или число) → float; None остаётся None."""
+    if value is None:
+        return None
+    return float(value)
+
+
+# Построчный разбор 98 000 строк стоит ~400 мс только на протокол драйвера, поэтому строки отдаются одной строкой.
+# Поэтому строки отдаются сервером одной строкой (GROUP_CONCAT), разделители — управляющие символы,
+# которых в данных быть не может: в текст они заменяются пробелом (_clean_sql).
+_ROW_SEP = "\x1e"
+_FIELD_SEP = "\x1f"
+_GROUP_CONCAT_MAX_LEN = 256 * 1024 * 1024
+
+
+def _clean_sql(column: str) -> str:
+    """Текст без служебных разделителей; NULL превращается в пустую строку (чтобы не сдвигать поля)."""
+    return f"REPLACE(REPLACE(COALESCE({column}, ''), CHAR(30), ' '), CHAR(31), ' ')"
+
+
+def _num_sql(column: str) -> str:
+    """Число в текстовом виде; NULL — пустая строка."""
+    return f"COALESCE(CAST({column} AS CHAR), '')"
+
+
+def _grouped_route_rows(fields_sql: str, where: str, params, order_by: str):
+    """Возвращает (число строк, склеенная строка) одним запросом на сервере.
+
+    Сортировка стоит в подзапросе с LIMIT: так MySQL сохраняет порядок строк при GROUP_CONCAT
+    и не сортирует внутри агрегата (сортировка в GROUP_CONCAT ORDER BY стоит ~350 мс на 98 000 строк).
+    Все поля обёрнуты в COALESCE: CONCAT_WS пропускает NULL и сдвинул бы поля.
+    """
+    sql = (
+        "SELECT COUNT(*), GROUP_CONCAT(x SEPARATOR '" + _ROW_SEP + "') FROM ("
+        "SELECT CONCAT_WS(CHAR(31), " + fields_sql + ") AS x FROM route r" + where
+        + " ORDER BY " + order_by + " LIMIT 18446744073709551615) t"
+    )
+    with mysql_cursor(raw=True) as cur:
+        cur.execute(f"SET SESSION group_concat_max_len = {_GROUP_CONCAT_MAX_LEN}")
+        cur.execute(sql, params)
+        rows = cur.fetchall()
+    if not rows:
+        return 0, None
+    return int(rows[0][0]), rows[0][1]
+
+
+def _split_grouped(count: int, blob, n_fields: int) -> list[list[str]]:
+    """Разбор ответа _grouped_route_rows: список строк полей. Число строк не совпало с COUNT — ошибка, а не неполный список."""
+    if not blob:
+        return []
+    if isinstance(blob, str):
+        blob = blob.encode("utf-8")
+    lines = blob.split(_ROW_SEP.encode("ascii"))
+    if len(lines) != count:
+        raise DatabaseError("Не удалось прочитать список маршрутов полностью. Повторите попытку.")
+    sep = _FIELD_SEP.encode("ascii")
+    out: list[list[str]] = []
+    for line in lines:
+        parts = line.split(sep)
+        if len(parts) != n_fields:
+            raise DatabaseError("Не удалось прочитать список маршрутов полностью. Повторите попытку.")
+        out.append([p.decode("utf-8") for p in parts])
+    return out
+
+
+def _parse_grouped_routes(count: int, blob) -> list[dict]:
+    """Полные поля маршрута для экспорта."""
+    out: list[dict] = []
+    for rid, name, rtype, dist, dur, region, rating in _split_grouped(count, blob, 7):
+        out.append({
+            "id": int(rid),
+            "name": name,
+            "route_type": rtype or None,
+            "distance_km": float(dist) if dist else None,
+            "duration_h": float(dur) if dur else None,
+            "region": region or None,
+            "avg_rating": float(rating) if rating else None,
+        })
+    return out
 
 class RouteRepo:
     @staticmethod
@@ -789,10 +1107,61 @@ class RouteRepo:
         region: str = "",
         show_deleted: bool = False,
     ) -> list[dict]:
+        """Все подходящие маршруты (для экспорта, карты и отчётов). Для списка на экране — catalog()."""
         sql, params = _route_listing_query(search, route_type, region, show_deleted)
         with mysql_cursor() as cur:
             cur.execute(sql, params)
             return list(cur.fetchall())
+
+    @staticmethod
+    def list_for_export(
+        search: str = "",
+        route_type: str = "",
+        region: str = "",
+        show_deleted: bool = False,
+    ) -> list[dict]:
+        """Поля экспорта маршрутов: без описания и служебных полей (описание — TEXT, его выборка
+        и разбор на 98 000 строках дороже всей остальной выборки). Ключи совпадают с RouteRepo.list().
+        Числа приходят как float (раньше Decimal): потребители всё равно переводят их в float."""
+        where, params = _route_where(search, route_type, region, show_deleted)
+        count, blob = _grouped_route_rows(
+            "r.id, " + _clean_sql("r.name") + ", " + _clean_sql("r.route_type") + ", "
+            + _num_sql("r.distance_km") + ", " + _num_sql("r.duration_h") + ", "
+            + _clean_sql("r.region") + ", " + "COALESCE(CAST(COALESCE(r.rating_avg, 0) AS CHAR), '')",
+            where, params, order_by="r.name, r.id")
+        return _parse_grouped_routes(count, blob)
+
+    @staticmethod
+    def list_for_picker(show_deleted: bool = False) -> list[dict]:
+        """Поля для диалога тура: id, название, тип, расстояние и признак удаления."""
+        where, params = _route_where(show_deleted=show_deleted)
+        count, blob = _grouped_route_rows(
+            "r.id, " + _clean_sql("r.name") + ", " + _clean_sql("r.route_type") + ", "
+            + _num_sql("r.distance_km") + ", CAST(r.is_deleted AS CHAR)",
+            where, params, order_by="r.name, r.id",
+        )
+        out = []
+        for rid, name, rtype, dist, deleted in _split_grouped(count, blob, 5):
+            out.append({
+                "id": int(rid),
+                "name": name,
+                "route_type": rtype or None,
+                "distance_km": float(dist) if dist else None,
+                "is_deleted": int(deleted),
+            })
+        return out
+
+    @staticmethod
+    def list_brief(
+        search: str = "",
+        route_type: str = "",
+        region: str = "",
+        show_deleted: bool = False,
+    ) -> list[dict]:
+        """Только id и name, без остальных полей: для выпадающих списков и проверки уникальности имён."""
+        where, params = _route_where(search, route_type, region, show_deleted)
+        count, blob = _grouped_route_rows("r.id, " + _clean_sql("r.name"), where, params, order_by="r.name, r.id")
+        return [{"id": int(rid), "name": name} for rid, name in _split_grouped(count, blob, 2)]
 
     @staticmethod
     def catalog(
@@ -800,24 +1169,34 @@ class RouteRepo:
         route_type: str = "",
         region: str = "",
         show_deleted: bool = False,
+        page: int = 0,
+        page_size: int = 100,
     ) -> dict:
-        route_sql, route_params = _route_listing_query(
-            search, route_type, region, show_deleted
-        )
-        count_sql = "SELECT COUNT(*) AS cnt FROM route"
-        if not show_deleted:
-            count_sql += " WHERE is_deleted = 0"
+        """Одна страница каталога. total — число записей с учётом всех фильтров."""
+        where, params = _route_where(search, route_type, region, show_deleted)
+        page_size = max(1, int(page_size))
         with mysql_cursor() as cur:
-            cur.execute(route_sql, route_params)
+            cur.execute("SELECT COUNT(*) AS cnt FROM route r" + where, params)
+            total = int(cur.fetchone()["cnt"])
+            page_count = max(1, -(-total // page_size))
+            current = min(max(int(page), 0), page_count - 1)
+            cur.execute(
+                _ROUTE_SELECT + where + " ORDER BY r.name, r.id LIMIT %s OFFSET %s",
+                params + [page_size, current * page_size],
+            )
             routes = list(cur.fetchall())
-            cur.execute(count_sql)
-            total = cur.fetchone()["cnt"]
             cur.execute(
                 "SELECT DISTINCT region FROM route "
                 "WHERE is_deleted = 0 ORDER BY region"
             )
             regions = [row["region"] for row in cur.fetchall()]
-        return {"routes": routes, "regions": regions, "total": total}
+        return {
+            "routes": routes,
+            "regions": regions,
+            "total": total,
+            "page": current,
+            "page_count": page_count,
+        }
 
     @staticmethod
     def count(show_deleted: bool = False) -> int:
@@ -841,8 +1220,7 @@ class RouteRepo:
                 "SELECT r.id, r.name, r.description, r.route_type, r.distance_km, "
                 "r.duration_h, r.region, r.is_deleted, r.deleted_at, r.user_account_id, "
                 "u.login AS author_login, u.name AS author_name, "
-                "COALESCE((SELECT AVG(rev.rating) FROM review rev WHERE rev.route_id = r.id), 0) "
-                "AS avg_rating "
+                "COALESCE(r.rating_avg, 0) AS avg_rating "
                 "FROM route r JOIN user_account u ON u.id = r.user_account_id "
                 "WHERE r.id = %s",
                 (route_id,),
@@ -921,6 +1299,22 @@ class RouteRepo:
                     (route_id, cur.lastrowid),
                 )
             return route_id
+
+    @staticmethod
+    def version(route_id: int, for_update: bool = False) -> Optional[dict]:
+        """Состояние маршрута на сервере: удалён ли и время последнего изменения (epoch, секунды).
+
+        for_update=True блокирует строку до конца транзакции (используется при синхронизации).
+        """
+        sql = "SELECT is_deleted, UNIX_TIMESTAMP(updated_at) AS version FROM route WHERE id = %s"
+        if for_update:
+            sql += " FOR UPDATE"
+        with mysql_cursor() as cur:
+            cur.execute(sql, (route_id,))
+            row = cur.fetchone()
+        if row is None:
+            return None
+        return {"is_deleted": bool(row["is_deleted"]), "version": float(row["version"])}
 
     @staticmethod
     def soft_delete(route_id: int) -> None:
@@ -1063,6 +1457,17 @@ class TourRepo:
             return tour_id
 
     @staticmethod
+    def version(tour_id: int, for_update: bool = False) -> Optional[dict]:
+        """Тур на сервере: организатор, статус и время последнего изменения (epoch, секунды)."""
+        sql = ("SELECT user_account_id, tour_status_id, UNIX_TIMESTAMP(updated_at) AS version "
+               "FROM tour WHERE id = %s")
+        if for_update:
+            sql += " FOR UPDATE"
+        with mysql_cursor() as cur:
+            cur.execute(sql, (tour_id,))
+            return cur.fetchone()
+
+    @staticmethod
     def set_status(tour_id: int, status_id: int) -> None:
         with mysql_cursor() as cur:
             cur.execute(
@@ -1117,6 +1522,17 @@ class ReviewRepo:
                 "WHERE id = %s",
                 (rating, text, review_id),
             )
+
+    @staticmethod
+    def version_for_user(route_id: int, user_id: int, for_update: bool = False) -> Optional[dict]:
+        """Отзыв пользователя к маршруту на сервере: id и время последнего изменения (epoch, секунды)."""
+        sql = ("SELECT id, UNIX_TIMESTAMP(updated_at) AS version FROM review "
+               "WHERE route_id = %s AND user_account_id = %s")
+        if for_update:
+            sql += " FOR UPDATE"
+        with mysql_cursor() as cur:
+            cur.execute(sql, (route_id, user_id))
+            return cur.fetchone()
 
 
 class ImportRepo:
@@ -1284,3 +1700,137 @@ class ImportRepo:
                 )
                 updated += 1
         return added, updated, skipped
+
+
+class ReportRepo:
+    """Выборки для статистического и детального PDF-отчётов.
+
+    Строки возвращаются кортежами в порядке столбцов SELECT (как ожидает reports.py).
+    """
+
+    @staticmethod
+    def _rows(sql: str, params: Optional[tuple] = None) -> list[tuple]:
+        with mysql_cursor() as cur:
+            cur.execute(sql, params)
+            return [tuple(row.values()) for row in cur.fetchall()]
+
+    @staticmethod
+    def _count(sql: str) -> int:
+        with mysql_cursor() as cur:
+            cur.execute(sql)
+            return int(cur.fetchone()["cnt"])
+
+    @staticmethod
+    def dashboard_counts() -> dict[str, int]:
+        return {
+            "routes": ReportRepo._count("SELECT COUNT(*) AS cnt FROM route WHERE is_deleted = 0"),
+            "tours": ReportRepo._count("SELECT COUNT(*) AS cnt FROM tour"),
+            "users": ReportRepo._count("SELECT COUNT(*) AS cnt FROM user_account"),
+            "reviews": ReportRepo._count("SELECT COUNT(*) AS cnt FROM review"),
+            "imports": ReportRepo._count(
+                "SELECT COUNT(*) AS cnt FROM audit_log WHERE action = 'Импорт данных'"),
+            "errors": ReportRepo._count("SELECT COUNT(*) AS cnt FROM audit_log WHERE result = 'Ошибка'"),
+        }
+
+    @staticmethod
+    def routes_by_type() -> list[tuple]:
+        return ReportRepo._rows(
+            "SELECT route_type, COUNT(*) AS cnt FROM route WHERE is_deleted = 0 "
+            "GROUP BY route_type ORDER BY cnt DESC")
+
+    @staticmethod
+    def tours_by_status() -> list[tuple]:
+        return ReportRepo._rows(
+            "SELECT ts.name, COUNT(t.id) AS cnt FROM tour_status ts "
+            "LEFT JOIN tour t ON t.tour_status_id = ts.id GROUP BY ts.id, ts.name ORDER BY cnt DESC")
+
+    @staticmethod
+    def top_routes(limit: int = 10) -> list[tuple]:
+        return ReportRepo._rows(
+            "SELECT r.name, r.route_type, r.distance_km, r.duration_h, "
+            "COALESCE(r.rating_avg, 0) AS avg_rating, r.rating_count AS review_count "
+            "FROM route r WHERE r.is_deleted = 0 "
+            "ORDER BY avg_rating DESC, review_count DESC LIMIT %s", (int(limit),))
+
+    @staticmethod
+    def audit_last_30_days() -> list[tuple]:
+        return ReportRepo._rows(
+            "SELECT DATE(created_at) AS d, COUNT(*) AS cnt FROM audit_log "
+            "WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY) GROUP BY DATE(created_at) ORDER BY d")
+
+    @staticmethod
+    def top_authors(limit: int = 5) -> list[tuple]:
+        return ReportRepo._rows(
+            "SELECT u.name, COUNT(r.id) AS cnt FROM user_account u "
+            "LEFT JOIN route r ON r.user_account_id = u.id AND r.is_deleted = 0 "
+            "GROUP BY u.id ORDER BY cnt DESC LIMIT %s", (int(limit),))
+
+    @staticmethod
+    def detailed_routes() -> list[tuple]:
+        return ReportRepo._rows(
+            "SELECT r.name, r.route_type, r.region, r.distance_km, r.duration_h, u.name AS author, "
+            "COALESCE(r.rating_avg, 0) AS avg_rating, r.rating_count AS review_count "
+            "FROM route r JOIN user_account u ON r.user_account_id = u.id "
+            "WHERE r.is_deleted = 0 ORDER BY r.id DESC")
+
+    @staticmethod
+    def detailed_tours() -> list[tuple]:
+        return ReportRepo._rows(
+            "SELECT t.name, t.start_date, t.end_date, ts.name AS status, u.name AS organizer, "
+            "(SELECT COUNT(*) FROM route_tour rt WHERE rt.tour_id = t.id) AS route_count "
+            "FROM tour t JOIN tour_status ts ON t.tour_status_id = ts.id "
+            "JOIN user_account u ON t.user_account_id = u.id ORDER BY t.start_date DESC")
+
+
+def table_row_counts(conn: Any, schema: str) -> dict[str, int]:
+    """Число строк в каждой базовой таблице схемы. conn — соединение, открытое вызывающим кодом
+    (например, учётной записью проверки восстановления из backup_verify)."""
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE table_schema = %s AND table_type = 'BASE TABLE' ORDER BY table_name",
+            (schema,),
+        )
+        names = [row[0] for row in cur.fetchall()]
+        counts: dict[str, int] = {}
+        for name in names:
+            cur.execute(f"SELECT COUNT(*) FROM {_quote_identifier(schema)}.{_quote_identifier(name)}")
+            counts[name] = int(cur.fetchone()[0])
+        return counts
+    finally:
+        cur.close()
+
+
+def _quote_identifier(identifier: str) -> str:
+    return "`" + identifier.replace("`", "``") + "`"
+
+
+def create_database(conn: Any, name: str) -> None:
+    """Создаёт базу с utf8mb4 (для временной базы проверки бэкапа)."""
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            f"CREATE DATABASE {_quote_identifier(name)} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
+    finally:
+        cur.close()
+
+
+def drop_database_if_exists(conn: Any, name: str) -> None:
+    cur = conn.cursor()
+    try:
+        cur.execute(f"DROP DATABASE IF EXISTS {_quote_identifier(name)}")
+    finally:
+        cur.close()
+
+
+def open_admin_connection(host: str, port: int, user: str, password: str, database: Optional[str] = None):
+    """Отдельное соединение с явными учётными данными (например, учётная запись проверки бэкапа).
+    Не использует пул и настройки приложения: нужно для служебных операций вне основной сессии."""
+    import mysql.connector
+
+    kwargs = dict(host=host, port=port, user=user, password=password,
+                  charset="utf8mb4", use_pure=True, connection_timeout=10)
+    if database:
+        kwargs["database"] = database
+    return mysql.connector.connect(**kwargs)
