@@ -15,6 +15,7 @@ import threading
 from typing import Optional
 
 import backups
+import notifier
 from connection import get_setting, set_setting
 
 log = logging.getLogger("legends_parma")
@@ -132,12 +133,14 @@ def run_due(now: Optional[dt.datetime] = None) -> list[tuple[str, bool, str]]:
                 message += f"; проверка восстановления не пройдена: {result.verify_message}"
             results.append((kind, True, message))
             log.info("Расписание: бэкап %s выполнен (%s)", kind, message)
+            notifier.notify_backup_result(s.telegram_chat_id, backups.KIND_LABELS[kind], True, message)
         except backups.BackupBusyError:
             log.info("Расписание: бэкап %s пропущен, другой бэкап уже выполняется", kind)
             continue   # попытка не засчитывается: повторим при следующей проверке
         except Exception as exc:  # ошибки БД, диска и драйвера
             log.error("Расписание: бэкап %s не выполнен: %s", kind, exc, exc_info=True)
             results.append((kind, False, str(exc)))
+            notifier.notify_backup_result(s.telegram_chat_id, backups.KIND_LABELS[kind], False, str(exc))
         record_run(kind, now)
     return results
 

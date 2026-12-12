@@ -92,6 +92,7 @@ from services import (
 )
 from security import provisioning_uri
 import backup_scheduler
+import notifier
 import secrets_store
 from db_dialog import RETRY, SETTINGS, DbConnectionDialog, ask_after_connection_error
 from ui.add_review_window_ui import Ui_MainWindow as Ui_AddReview
@@ -3813,14 +3814,20 @@ def run_backup_cli(argv: list[str]) -> int:
     s = backups.load_settings()
     if "--force" not in argv and not backups.is_due(kind, s):
         return 0
+    label = backups.KIND_LABELS[kind]
     try:
         result = backups.make_backup(kind, s, backups.encryption_password())
     except backups.BackupError as exc:
         print(f"Бэкап не создан: {exc}", file=sys.stderr)
+        notifier.notify_backup_result(s.telegram_chat_id, label, False, str(exc))
         return 1
     print(f"Бэкап создан: {result.path}")
     for warning in result.warnings:
         print(f"  ! {warning}")
+    summary = f"Создан {result.path.name}"
+    if result.verify_ok is False:
+        summary += f"; проверка восстановления не пройдена: {result.verify_message}"
+    notifier.notify_backup_result(s.telegram_chat_id, label, result.verify_ok is not False, summary)
     return 0 if result.verify_ok is not False else 1
 
 

@@ -93,6 +93,7 @@ class BackupSettings:
     encrypt: bool = False          # шифровать архивы паролем (пароль хранится отдельно, зашифрованным)
     verify_after: bool = True      # проверять восстановление после бэкапа (нужны LP_BACKUP_VERIFY_*)
     schedule_enabled: bool = False # выполнять расписание программой (фоново или командой --scheduler)
+    telegram_chat_id: str = ""    # Chat ID для уведомлений о бэкапах в Telegram; пусто = без уведомлений (токен бота — в настройках программы)
 
 
 # ---------- настройки ----------
@@ -131,6 +132,9 @@ def validate_settings(s: BackupSettings) -> dict[str, str]:
         errors["root"] = "Укажите полный путь к папке"
     if s.copy_dir and not Path(s.copy_dir).expanduser().is_absolute():
         errors["copy_dir"] = "Укажите полный путь к папке"
+    from notifier import chat_id_error  # локальный импорт: notifier зависит от secrets_store
+    if chat_id_error(s.telegram_chat_id):
+        errors["telegram_chat_id"] = chat_id_error(s.telegram_chat_id)
     return errors
 
 

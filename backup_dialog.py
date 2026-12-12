@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (
 
 import backup_scheduler
 import backups
+import notifier
+import secrets_store
 from localization import tr, tr_fmt
 from ui_common import guarded, info, run_async, warn
 
@@ -60,6 +62,12 @@ class BackupSettingsDialog(QDialog):
         self.schedule_enabled.setChecked(s.schedule_enabled)
         self.schedule_info = QLabel()
         self.schedule_info.setWordWrap(True)
+        self.chat_edit = QLineEdit(s.telegram_chat_id)
+        self.chat_edit.setPlaceholderText(tr("Например -1001234567890 или @имя_канала; пусто — без уведомлений"))
+        self.test_notify_button = QPushButton(tr("Проверить уведомление"))
+        self.test_notify_button.clicked.connect(self.test_notification)
+        self.bot_state = QLabel()
+        self.bot_state.setWordWrap(True)
 
         form = QFormLayout()
         form.addRow(tr("Папка бэкапов"), self._row(self.root_edit, self._browse(self.root_edit)))
@@ -79,6 +87,8 @@ class BackupSettingsDialog(QDialog):
         form.addRow("", self.verify_hint)
         form.addRow("", self.schedule_enabled)
         form.addRow("", self.schedule_info)
+        form.addRow(tr("Telegram: chat ID для уведомлений"), self._row(self.chat_edit, self.test_notify_button))
+        form.addRow("", self.bot_state)
 
         self.kind = QComboBox()
         for kind in backups.KINDS:
@@ -110,8 +120,14 @@ class BackupSettingsDialog(QDialog):
         self.schedule_enabled.toggled.connect(self._refresh_schedule_info)
         self._refresh_password_state()
         self._refresh_schedule_info()
+        self._refresh_bot_state()
         self.refresh_list()
 
+    def _refresh_bot_state(self) -> None:
+        if secrets_store.has_secret(secrets_store.BOT_TOKEN):
+            self.bot_state.setText(tr("Токен бота сохранён. Уведомления уйдут в чат, указанный выше."))
+        else:
+            self.bot_state.setText(tr("Токен бота не сохранён: задайте его в настройках программы (раздел «Токен бота»)."))
     def _refresh_schedule_info(self) -> None:
         if not self.schedule_enabled.isChecked():
             self.schedule_info.setText(tr("Расписание выключено."))
@@ -177,6 +193,7 @@ class BackupSettingsDialog(QDialog):
             encrypt=self.encrypt.isChecked(),
             verify_after=self.verify_after.isChecked(),
             schedule_enabled=self.schedule_enabled.isChecked(),
+            telegram_chat_id=self.chat_edit.text().strip(),
         )
 
     def _password_for_run(self) -> str:
@@ -205,7 +222,7 @@ class BackupSettingsDialog(QDialog):
         s = self.collect()
         errors = backups.validate_settings(s)
         if errors:
-            warn(self, "\n".join(f"• {message}" for message in errors.values()))
+            warn(self, "\n".join(f"• {tr(message)}" for message in errors.values()))
             return
         if s.encrypt and not self.password.text() and not backups.has_encryption_password():
             warn(self, tr("Для шифрования задайте пароль."))
@@ -227,6 +244,41 @@ class BackupSettingsDialog(QDialog):
         info(self, tr("Настройки сохранены.") + "\n" + "\n".join(lines), tr("Настройки бэкапа"))
         self.refresh_list()
 
+    def _notify_run(self, result, error) -> None:
+        pending = getattr(self, "_pending", None)
+        if not pending or not pending[1].telegram_chat_id.strip():
+            return
+        kind, s = pending
+        label = tr(backups.KIND_LABELS[kind])
+        if error is not None:
+            ok, message = False, str(error)
+        else:
+            ok = result.verify_ok is not False
+            message = tr("Создан {name}").format(name=result.path.name)
+            if result.verify_ok is False:
+                message += "; " + tr("Проверка восстановления не пройдена: {message}").format(message=result.verify_message)
+        run_async(notifier.notify_backup_result, lambda _r, _e: None, s.telegram_chat_id, label, ok, message)
+
+    @guarded
+    def test_notification(self) -> None:
+        chat = self.chat_edit.text().strip()
+        if not notifier.configured(chat):
+            warn(self, tr("Укажите chat ID и сохраните токен бота в настройках программы."), tr("Уведомления"))
+            return
+        if notifier.chat_id_error(chat):
+            warn(self, notifier.chat_id_error(chat), tr("Уведомления"))
+            return
+        self.test_notify_button.setEnabled(False)
+
+        def done(_result, error) -> None:
+            self.test_notify_button.setEnabled(True)
+            if error is not None:
+                warn(self, tr(str(error)), tr("Уведомления"))
+            else:
+                info(self, tr("Тестовое сообщение отправлено в Telegram."), tr("Уведомления"))
+
+        run_async(notifier.send_test, done, chat)
+
     @guarded
     def run_now(self) -> None:
         if self._busy:
@@ -234,12 +286,13 @@ class BackupSettingsDialog(QDialog):
         s = self.collect()
         errors = backups.validate_settings(s)
         if errors:
-            warn(self, "\n".join(f"• {message}" for message in errors.values()))
+            warn(self, "\n".join(f"• {tr(message)}" for message in errors.values()))
             return
         if s.encrypt and not self._password_for_run():
             warn(self, tr("Для шифрования задайте пароль."))
             return
         kind = self.kind.currentData()
+        self._pending = (kind, s)
         self._busy = True
         self.run_button.setEnabled(False)
         self.run_button.setText(tr("Выполняется…"))
@@ -250,6 +303,7 @@ class BackupSettingsDialog(QDialog):
         self._busy = False
         self.run_button.setEnabled(True)
         self.run_button.setText(tr("Создать бэкап сейчас"))
+        self._notify_run(result, error)
         if error is not None:
             warn(self, tr("Бэкап не создан: {error}").format(error=error), tr("Бэкап"))
             return
