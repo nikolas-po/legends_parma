@@ -3817,8 +3817,9 @@ def run_backup_cli(argv: list[str]) -> int:
     label = backups.KIND_LABELS[kind]
     try:
         result = backups.make_backup(kind, s, backups.encryption_password())
-    except backups.BackupError as exc:
+    except Exception as exc:  # BackupError и ошибки подключения к базе: в обоих случаях уведомляем и выходим с кодом 1
         print(f"Бэкап не создан: {exc}", file=sys.stderr)
+        log.error("Бэкап %s не создан: %s", kind, exc)
         notifier.notify_backup_result(s.telegram_chat_id, label, False, str(exc))
         return 1
     print(f"Бэкап создан: {result.path}")
